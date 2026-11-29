@@ -28,10 +28,9 @@ const NAV_GROUPS = [
   {
     title: "Leads & Member",
     items: [
-      { href: "/admin/unified-leads", label: "Unified Leads" },
+      { href: "/admin/unified-leads", label: "Leads" },
       { href: "/admin/orders", label: "Orders" },
-      { href: "/admin/members", label: "Member Insights" },
-      { href: "/admin/membership", label: "Membership & Renewal" },
+      { href: "/admin/members", label: "Members" },
     ],
   },
   {
