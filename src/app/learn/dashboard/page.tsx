@@ -2,11 +2,183 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import { admin } from "@/lib/supabase/server";
-import { LearnShell, ProductCard, ClassRow } from "../catalog";
-import QuickUpsellModal from "./quick-upsell";
-import MemberAccountMenu from "@/components/MemberAccountMenu";
-import { billingAccess, ownsClass } from "../access";
+import { LearnShell, type ClassRow } from "../catalog";
+import { billingAccess, isAdminMember, ownsClass } from "../access";
 import { renewalWindow } from "@/lib/billing";
 import { doneLessonIds, progressPct } from "@/lib/learning";
-export const dynamic="force-dynamic";
-export default async function Dashboard(){const token=(await cookies()).get("member_access_token")?.value;if(!token)redirect("/learn/login");const auth=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL||"https://build-placeholder.supabase.co",process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY||"build-placeholder-key");const {data:{user}}=await auth.auth.getUser(token);if(!user)redirect("/learn/login");const [{data:member},{data:classes},{data:vip},{data:orders}]=await Promise.all([admin.from("members").select("*").eq("email",user.email).maybeSingle(),admin.from("classes").select("id,slug,title,description,price,product_type,cover_image,trailer_youtube_id,member_cross_sell_price,is_published").eq("is_published",true).order("sort_order"),admin.from("vip_config").select("month_label,total_slots,remaining_slots").order("updated_at",{ascending:false}).limit(1).maybeSingle(),admin.from("orders").select("class_id,product,status").eq("email",user.email).eq("status","paid")]);const ownedIds=(classes??[]).filter((x:any)=>ownsClass(member,x,orders??[])).map((x:any)=>x.id);const [{data:lessons},{data:progressRows}]=ownedIds.length?await Promise.all([admin.from("lessons").select("id,class_id,sort_order").in("class_id",ownedIds),admin.from("lesson_progress").select("lesson_id,class_id,completed").eq("email",user.email)]):[{data:[]},{data:[]}];const access=billingAccess(member);const active=(classes??[]).filter((x:any)=>ownedIds.includes(x.id));const locked=(classes??[]).filter((x:any)=>!active.some((a:any)=>a.id===x.id));const renewal=renewalWindow(member?.paid_until);const progressByClass=new Map<string,number>();for(const cls of active){const ls=(lessons??[]).filter((l:any)=>l.class_id===cls.id);progressByClass.set(cls.id,progressPct(ls,doneLessonIds(progressRows??[],cls.id)));}return <LearnShell memberEmail={user.email}><div className="flex flex-wrap items-end justify-between gap-4"><div><p className="font-mono text-xs uppercase tracking-[.25em] text-[#00ff88]">Member Dashboard</p><h1 className="mt-3 text-4xl font-bold">Halo, {member?.name||user.email}</h1></div><a href="/learn/kelas" className="text-sm text-[#00ff88]">Lihat katalog →</a><MemberAccountMenu/></div>{vip&&<div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#00ff88]/30 bg-[#0B1F16] p-5"><div><p className="font-mono text-xs uppercase text-[#00ff88]">Bimbingan VIP · {vip.month_label}</p><h2 className="mt-2 text-xl font-bold">{vip.remaining_slots} dari {vip.total_slots} slot tersisa</h2></div><a href="/checkout/vip" className="rounded-lg bg-[#00ff88] px-4 py-2 font-bold text-[#050A07]">Upgrade VIP</a></div>}{(renewal.state==="due"||access==="read_only")&&<div className="mt-8 rounded-2xl border border-amber-400/40 bg-[#1F1A0B] p-5"><p className="font-mono text-xs uppercase text-amber-300">{renewal.state==="due"?"renewal mendekat":"masa tenggang"}</p><h2 className="mt-2 text-xl font-bold">{renewal.state==="due"?`Membership annual berakhir dalam ${renewal.daysLeft} hari.`:"Akses kamu read-only sampai renewal."}</h2><a href={`/checkout/${String(member?.product||"").split(",")[0].trim()||"mentoring-vip-bulanan"}`} className="mt-4 inline-block rounded-lg bg-[#00ff88] px-4 py-2 font-bold text-[#050A07]">Perpanjang sekarang</a></div>}<section className="mt-10"><h2 className="text-2xl font-bold">Kelas & Workshop Aktif</h2><div className="mt-5 grid gap-5 md:grid-cols-3">{active.map((x:any)=><article key={x.id} className="rounded-2xl border border-[#00ff88]/30 bg-[#0B1F16] p-5"><span className="text-xs text-[#00ff88]">AKTIF</span><h3 className="mt-3 text-xl font-bold">{x.title}</h3><div className="mt-5 h-2 rounded-full bg-white/10"><div className="h-2 rounded-full bg-[#00ff88]" style={{width:`${progressByClass.get(x.id)??0}%`}}/></div><p className="mt-2 text-xs text-white/45">Progress {progressByClass.get(x.id)??0}%</p><a href={`/learn/course/${x.slug}`} className="mt-3 inline-block text-sm text-[#00ff88]">Lanjut belajar →</a></article>)}</div>{!active.length&&<p className="mt-4 text-white/50">Belum ada kelas aktif. Pilih produk dari katalog.</p>}</section><section className="mt-12"><h2 className="text-2xl font-bold">Kelas Terkunci</h2><div className="mt-5 grid gap-5 md:grid-cols-3">{locked.map((x:any)=>{const vipClass=String(`${x.slug} ${x.product_type}`).toLowerCase().includes("vip")||String(`${x.slug} ${x.product_type}`).toLowerCase().includes("mentoring");const freeWorkshop=x.product_type==="workshop"&&Number(x.price)===0;return vipClass?<article key={x.id} className="rounded-2xl border border-white/10 bg-[#0B1F16] p-5"><span className="text-xs text-white/45">SLOT TERSEDIA · AKSES VIP TERPISAH</span><h3 className="mt-3 text-xl font-bold">{x.title}</h3><p className="mt-2 text-sm text-white/50">Lifetime member dapat melihat slot, tetapi join hanya dengan entitlement VIP.</p><a href="/learn/vip" className="mt-5 inline-block rounded-lg border border-[#00ff88]/50 px-4 py-2 text-sm text-[#00ff88]">Lihat slot VIP</a></article>:freeWorkshop?<ProductCard key={x.id} item={x}/>:<QuickUpsellModal key={x.id} item={x}/>;})}</div></section></LearnShell>}
+import { parseLessonContent } from "@/lib/lesson-content";
+import { resolveMemberCommunityAccess } from "@/lib/community";
+import { getSiteConfig } from "@/lib/site-config.server";
+import MemberAccountMenu from "@/components/MemberAccountMenu";
+import MemberHub, { type CourseResourceLink } from "./member-hub";
+
+export const dynamic = "force-dynamic";
+
+type Props = {
+  searchParams?: Promise<{ tab?: string }>;
+};
+
+export default async function Dashboard({ searchParams }: Props) {
+  const token = (await cookies()).get("member_access_token")?.value;
+  const isAdmin = await isAdminMember();
+
+  let userEmail = "";
+  if (token) {
+    const auth = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL || "https://build-placeholder.supabase.co",
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "build-placeholder-key",
+    );
+    const {
+      data: { user },
+    } = await auth.auth.getUser(token);
+    if (user?.email) userEmail = user.email;
+  }
+
+  if (!userEmail && !isAdmin) redirect("/learn/login");
+  const email = userEmail || "admin@xindelabs.web.id";
+
+  const [
+    { data: member },
+    { data: classes },
+    { data: vip },
+    { data: orders },
+    memberCountRes,
+    site,
+    postsRes,
+  ] = await Promise.all([
+    userEmail
+      ? admin.from("members").select("*").eq("email", userEmail).maybeSingle()
+      : Promise.resolve({ data: null }),
+    admin
+      .from("classes")
+      .select(
+        "id,slug,title,description,price,product_type,cover_image,trailer_youtube_id,member_cross_sell_price,is_published",
+      )
+      .eq("is_published", true)
+      .order("sort_order"),
+    admin
+      .from("vip_config")
+      .select("month_label,total_slots,remaining_slots")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    userEmail
+      ? admin.from("orders").select("class_id,product,status").eq("email", userEmail).eq("status", "paid")
+      : Promise.resolve({ data: [] }),
+    admin.from("members").select("id", { count: "exact", head: true }),
+    getSiteConfig(),
+    admin
+      .from("community_posts")
+      .select("*")
+      .eq("circle", "connect-circle")
+      .order("is_pinned", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(30),
+  ]);
+
+  const allClasses = (classes ?? []) as ClassRow[];
+  const ownedIds = isAdmin
+    ? allClasses.map((x) => x.id)
+    : allClasses.filter((x) => ownsClass(member, x, orders ?? [])).map((x) => x.id);
+
+  const [{ data: lessons }, { data: progressRows }] = ownedIds.length
+    ? await Promise.all([
+        admin
+          .from("lessons")
+          .select("id,class_id,sort_order,title,content,pdf_url")
+          .in("class_id", ownedIds)
+          .order("sort_order"),
+        admin
+          .from("lesson_progress")
+          .select("lesson_id,class_id,completed")
+          .eq("email", email),
+      ])
+    : [{ data: [] }, { data: [] }];
+
+  const initialPosts = postsRes.error ? [] : (postsRes.data ?? []);
+  const postIds = initialPosts.map((p: any) => p.id);
+  const commentsRes = postIds.length
+    ? await admin
+        .from("community_comments")
+        .select("*")
+        .in("post_id", postIds)
+        .order("created_at", { ascending: true })
+    : { data: [] };
+
+  const initialComments: Record<string, any[]> = {};
+  for (const c of commentsRes.data ?? []) {
+    (initialComments[c.post_id] ||= []).push(c);
+  }
+
+  const billingState = billingAccess(member);
+  const active = allClasses.filter((x) => ownedIds.includes(x.id));
+  const locked = allClasses.filter((x) => !ownedIds.includes(x.id));
+  const renewal = renewalWindow(member?.paid_until);
+
+  const activeWithProgress = active.map((cls) => {
+    const ls = (lessons ?? []).filter((l: any) => l.class_id === cls.id);
+    return {
+      ...cls,
+      progress: progressPct(ls, doneLessonIds(progressRows ?? [], cls.id)),
+      totalLessons: ls.length,
+    };
+  });
+
+  const classById = new Map(active.map((c) => [c.id, c]));
+  const courseResources: CourseResourceLink[] = [];
+  for (const lesson of lessons ?? []) {
+    const cls = classById.get(lesson.class_id);
+    if (!cls) continue;
+    const parsed = parseLessonContent(lesson.content, lesson.pdf_url);
+    for (const link of parsed.links) {
+      courseResources.push({
+        label: link.label,
+        url: link.url,
+        classTitle: cls.title,
+        classSlug: cls.slug,
+        lessonTitle: lesson.title,
+      });
+    }
+  }
+
+  const communityAccess = resolveMemberCommunityAccess({
+    member,
+    ownedClassSlugs: active.map((c) => c.slug),
+    isAdmin,
+  });
+
+  const sp = searchParams ? await searchParams : {};
+  const rawTab = sp?.tab;
+  const initialTab =
+    rawTab === "community" || rawTab === "classroom" || rawTab === "resources" || rawTab === "about"
+      ? rawTab
+      : "classroom";
+
+  return (
+    <LearnShell memberEmail={email}>
+      <MemberHub
+        memberName={isAdmin && !member?.name ? "Xinde (Admin)" : member?.name || email}
+        memberEmail={email}
+        memberProduct={String(member?.product || "")}
+        isAdmin={isAdmin}
+        access={communityAccess}
+        billingState={billingState}
+        renewal={renewal}
+        vip={vip ?? null}
+        activeClasses={activeWithProgress}
+        lockedClasses={locked}
+        courseResources={courseResources}
+        memberHubConfig={site.member_hub}
+        globalConfig={site.global}
+        stats={{
+          memberCount: memberCountRes.count ?? 0,
+          classCount: allClasses.length,
+        }}
+        initialTab={initialTab}
+        initialPosts={initialPosts}
+        initialComments={initialComments}
+        accountMenu={<MemberAccountMenu />}
+      />
+    </LearnShell>
+  );
+}

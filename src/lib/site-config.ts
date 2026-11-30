@@ -19,6 +19,13 @@ export type MethodStep = {
   desc: string;
 };
 
+export type HubResourceItem = {
+  title: string;
+  description: string;
+  url: string;
+  category: string;
+};
+
 export type SiteConfig = {
   global: {
     wa_admin_number: string;
@@ -106,6 +113,23 @@ export type SiteConfig = {
     other_title: string;
     closing_eyebrow: string;
     closing_title: string;
+  };
+  checkout: {
+    title: string;
+    subtitle: string;
+    show_discord_field: boolean;
+    show_voucher_field: boolean;
+    pay_button_label: string;
+    trust_badges: string[];
+    guarantee_note: string;
+  };
+  member_hub: {
+    community_name: string;
+    tagline: string;
+    about_description: string;
+    about_highlights: string[];
+    rules: string[];
+    resources: HubResourceItem[];
   };
 };
 
@@ -251,6 +275,43 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     closing_eyebrow: "Baru mau mulai?",
     closing_title: "Mulai dari katalog atau coba tutorial gratis dulu.",
   },
+  checkout: {
+    title: "Checkout",
+    subtitle: "Isi data dengan benar — akses otomatis dikirim ke email & WhatsApp setelah pembayaran masuk.",
+    show_discord_field: true,
+    show_voucher_field: true,
+    pay_button_label: "Lanjutkan ke Pembayaran",
+    trust_badges: [
+      "Pembayaran aman via Mayar (QRIS, VA, E-Wallet)",
+      "Akses kelas terbuka otomatis setelah bayar",
+    ],
+    guarantee_note: "Butuh bantuan saat pembayaran? Hubungi admin via WhatsApp.",
+  },
+  member_hub: {
+    community_name: "XindeLabs Classroom & Circle",
+    tagline: "Komunitas praktisi AI Agent, Automation, dan Digital Selling Indonesia.",
+    about_description:
+      "XindeLabs Member Area adalah ruang belajar dan komunitas tempat kita membangun sistem AI yang benar-benar berjalan di operasional bisnis nyata — bukan sekadar teori atau prompt sekali pakai.",
+    about_highlights: [
+      "Akses materi kelas, workshop live/replay, dan update berkala",
+      "Diskusi langsung di tiap materi (dibalas langsung oleh Admin/Founder)",
+      "Circle komunitas berjenjang: Connect Circle, AI Agent Circle, Inner Circle, & VIP Circle",
+      "Perpustakaan template, prompt, dan workflow siap pakai",
+    ],
+    rules: [
+      "Saling menghormati dan berbagi studi kasus nyata.",
+      "Dilarang spam link promosi tanpa konteks diskusi.",
+      "Gunakan kolom Q&A di tiap materi untuk pertanyaan teknis spesifik bab tersebut.",
+    ],
+    resources: [
+      {
+        title: "Panduan Mulai Cepat XindeLabs",
+        description: "Peta belajar dari nol sampai AI agent pertamamu aktif 24/7.",
+        url: "https://xindelabs.web.id/tutorial",
+        category: "Panduan",
+      },
+    ],
+  },
 };
 
 function str(value: unknown, fallback: string): string {
@@ -300,12 +361,27 @@ function methodStepsList(value: unknown, fallback: MethodStep[]): MethodStep[] {
   return cleaned.length ? cleaned : fallback.map((s) => ({ ...s }));
 }
 
+function resourcesList(value: unknown, fallback: HubResourceItem[]): HubResourceItem[] {
+  if (!Array.isArray(value)) return fallback.map((r) => ({ ...r }));
+  return value
+    .filter((v): v is Record<string, unknown> => Boolean(v && typeof v === "object"))
+    .map((v) => ({
+      title: String(v.title ?? "").trim(),
+      description: String(v.description ?? "").trim(),
+      url: String(v.url ?? "").trim(),
+      category: String(v.category ?? "").trim() || "Resource",
+    }))
+    .filter((v) => v.title.length > 0 && v.url.length > 0);
+}
+
 export function mergeSiteConfig(raw: unknown, waAdminNumber?: string | null): SiteConfig {
   const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const g = src.global && typeof src.global === "object" ? (src.global as Record<string, unknown>) : {};
   const h = src.home && typeof src.home === "object" ? (src.home as Record<string, unknown>) : {};
   const s = src.service && typeof src.service === "object" ? (src.service as Record<string, unknown>) : {};
   const l = src.learn && typeof src.learn === "object" ? (src.learn as Record<string, unknown>) : {};
+  const c = src.checkout && typeof src.checkout === "object" ? (src.checkout as Record<string, unknown>) : {};
+  const mh = src.member_hub && typeof src.member_hub === "object" ? (src.member_hub as Record<string, unknown>) : {};
 
   const waFromConfig = typeof g.wa_admin_number === "string" ? g.wa_admin_number.trim() : "";
   const waFromSetting = typeof waAdminNumber === "string" ? waAdminNumber.trim() : "";
@@ -397,6 +473,29 @@ export function mergeSiteConfig(raw: unknown, waAdminNumber?: string | null): Si
       other_title: str(l.other_title, DEFAULT_SITE_CONFIG.learn.other_title),
       closing_eyebrow: str(l.closing_eyebrow, DEFAULT_SITE_CONFIG.learn.closing_eyebrow),
       closing_title: str(l.closing_title, DEFAULT_SITE_CONFIG.learn.closing_title),
+    },
+    checkout: {
+      title: str(c.title, DEFAULT_SITE_CONFIG.checkout.title),
+      subtitle: str(c.subtitle, DEFAULT_SITE_CONFIG.checkout.subtitle),
+      show_discord_field:
+        typeof c.show_discord_field === "boolean"
+          ? c.show_discord_field
+          : DEFAULT_SITE_CONFIG.checkout.show_discord_field,
+      show_voucher_field:
+        typeof c.show_voucher_field === "boolean"
+          ? c.show_voucher_field
+          : DEFAULT_SITE_CONFIG.checkout.show_voucher_field,
+      pay_button_label: str(c.pay_button_label, DEFAULT_SITE_CONFIG.checkout.pay_button_label),
+      trust_badges: strList(c.trust_badges, DEFAULT_SITE_CONFIG.checkout.trust_badges),
+      guarantee_note: str(c.guarantee_note, DEFAULT_SITE_CONFIG.checkout.guarantee_note),
+    },
+    member_hub: {
+      community_name: str(mh.community_name, DEFAULT_SITE_CONFIG.member_hub.community_name),
+      tagline: str(mh.tagline, DEFAULT_SITE_CONFIG.member_hub.tagline),
+      about_description: str(mh.about_description, DEFAULT_SITE_CONFIG.member_hub.about_description),
+      about_highlights: strList(mh.about_highlights, DEFAULT_SITE_CONFIG.member_hub.about_highlights),
+      rules: strList(mh.rules, DEFAULT_SITE_CONFIG.member_hub.rules),
+      resources: resourcesList(mh.resources, DEFAULT_SITE_CONFIG.member_hub.resources),
     },
   };
 }

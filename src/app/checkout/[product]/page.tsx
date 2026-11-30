@@ -8,6 +8,7 @@ import { classPrice } from "@/lib/mayar";
 import { bumpOffer } from "@/lib/checkout";
 import { parseJsonValue } from "@/lib/content";
 import { normalizeProductMeta } from "@/lib/product-meta";
+import { getSiteConfig } from "@/lib/site-config.server";
 import { learnMember } from "@/app/learn/access";
 import { notFound } from "next/navigation";
 
@@ -59,7 +60,7 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
     whatsapp: leadRow?.whatsapp || "",
   };
 
-  const [{ data: cta }, { data: metaSetting }] = await Promise.all([
+  const [{ data: cta }, { data: metaSetting }, site] = await Promise.all([
     admin
       .from("page_blocks")
       .select("props")
@@ -69,6 +70,7 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
       .limit(1)
       .maybeSingle(),
     admin.from("settings").select("value").eq("key", "product_catalog_meta").maybeSingle(),
+    getSiteConfig(),
   ]);
 
   if (cls) {
@@ -122,16 +124,14 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
   return (
     <div className="grid-bg relative flex min-h-screen flex-col items-center justify-center px-4 py-16 font-sans text-white">
       <main className="glass glow-border relative z-10 w-full max-w-md rounded-2xl p-6 shadow-xl md:p-8">
-        <h1 className="text-2xl font-bold">Checkout</h1>
+        <h1 className="text-2xl font-bold">{site.checkout.title || "Checkout"}</h1>
         <div className="mt-5 flex justify-between border-b border-white/10 pb-4">
           <span className="text-white/70">{item.name || item.title}</span>
           <span className="price-tag">
             {typeof price === "number" ? `Rp${price.toLocaleString("id-ID")}` : price}
           </span>
         </div>
-        <p className="mt-5 text-sm text-white/50">
-          Discord ID opsional. Isi jika ingin auto-role komunitas setelah pembayaran.
-        </p>
+        <p className="mt-5 text-sm text-white/50">{site.checkout.subtitle}</p>
         <div className="mt-5">
           <CheckoutForm
             product={product}
@@ -142,6 +142,13 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
             discordRoleId={cls?.discord_role_id}
             paymentOptions={options}
             bump={bump}
+            ui={{
+              showDiscord: site.checkout.show_discord_field,
+              showVoucher: site.checkout.show_voucher_field,
+              payButtonLabel: site.checkout.pay_button_label,
+              trustBadges: site.checkout.trust_badges,
+              guaranteeNote: site.checkout.guarantee_note,
+            }}
           />
         </div>
         <CheckoutTracker product={product} />

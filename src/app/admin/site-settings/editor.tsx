@@ -7,7 +7,7 @@ import {
   type SiteConfig,
 } from "@/lib/site-config";
 
-type TabKey = "global" | "home" | "service" | "learn";
+type TabKey = "global" | "home" | "service" | "learn" | "checkout" | "member_hub";
 
 type ClassOption = {
   slug: string;
@@ -20,6 +20,8 @@ const TABS: { key: TabKey; label: string; previewHref: string; previewLabel: str
   { key: "home", label: "Homepage (/)", previewHref: "/", previewLabel: "Lihat Homepage ↗" },
   { key: "service", label: "Service (/service)", previewHref: "/service", previewLabel: "Lihat Service ↗" },
   { key: "learn", label: "Learn (/learn)", previewHref: "/learn", previewLabel: "Lihat Learn ↗" },
+  { key: "checkout", label: "Checkout", previewHref: "/checkout/vip", previewLabel: "Preview Checkout ↗" },
+  { key: "member_hub", label: "Member Area", previewHref: "/learn/dashboard", previewLabel: "Lihat Member Area ↗" },
 ];
 
 function Field({
@@ -980,6 +982,235 @@ export default function SiteSettingsEditor({
                   className="input-dark w-full"
                 />
               </Field>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 5: CHECKOUT */}
+      {tab === "checkout" && (
+        <div className="space-y-5">
+          <section className="panel space-y-4 p-5">
+            <div>
+              <h2 className="panel-title">Pengaturan Tampilan Checkout (/checkout/[product])</h2>
+              <p className="mt-1 text-xs text-[#86efac]">
+                Aman untuk automation: pengaturan di sini hanya mengubah tampilan/copy. Field wajib (Nama, Email, WhatsApp) &amp; webhook Mayar tetap terkunci agar auto-grant LMS tidak terganggu.
+              </p>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Judul Halaman Checkout">
+                <input
+                  value={config.checkout.title}
+                  onChange={(e) => patchSection("checkout", { title: e.target.value })}
+                  className="input-dark w-full"
+                />
+              </Field>
+              <Field label="Label Tombol Bayar">
+                <input
+                  value={config.checkout.pay_button_label}
+                  onChange={(e) => patchSection("checkout", { pay_button_label: e.target.value })}
+                  className="input-dark w-full"
+                />
+              </Field>
+              <div className="md:col-span-2">
+                <Field label="Catatan / Subjudul Checkout">
+                  <textarea
+                    rows={2}
+                    value={config.checkout.subtitle}
+                    onChange={(e) => patchSection("checkout", { subtitle: e.target.value })}
+                    className="input-dark w-full"
+                  />
+                </Field>
+              </div>
+              <div className="md:col-span-2">
+                <Field label="Catatan Bantuan / Garansi (Bawah Tombol)">
+                  <input
+                    value={config.checkout.guarantee_note}
+                    onChange={(e) => patchSection("checkout", { guarantee_note: e.target.value })}
+                    className="input-dark w-full"
+                  />
+                </Field>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-6 border-t border-white/10 pt-4 text-sm text-white/80">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={config.checkout.show_discord_field}
+                  onChange={(e) =>
+                    patchSection("checkout", { show_discord_field: e.target.checked })
+                  }
+                />
+                Tampilkan kolom opsional Discord User ID
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={config.checkout.show_voucher_field}
+                  onChange={(e) =>
+                    patchSection("checkout", { show_voucher_field: e.target.checked })
+                  }
+                />
+                Tampilkan kolom Kode Voucher
+              </label>
+            </div>
+
+            <div className="border-t border-white/10 pt-4">
+              <p className="mb-2 text-xs font-medium text-white/70">Trust Badges / Jaminan Checkout</p>
+              <StringListEditor
+                items={config.checkout.trust_badges}
+                placeholder="Mis. Pembayaran aman via Mayar"
+                addLabel="Tambah Trust Badge"
+                onChange={(trust_badges) => patchSection("checkout", { trust_badges })}
+              />
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 6: MEMBER AREA (ABOUT & RESOURCES) */}
+      {tab === "member_hub" && (
+        <div className="space-y-5">
+          <section className="panel space-y-4 p-5">
+            <h2 className="panel-title">Profil Komunitas (Tab About di Member Area)</h2>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Nama Komunitas / Member Area">
+                <input
+                  value={config.member_hub.community_name}
+                  onChange={(e) => patchSection("member_hub", { community_name: e.target.value })}
+                  className="input-dark w-full"
+                />
+              </Field>
+              <Field label="Tagline Singkat">
+                <input
+                  value={config.member_hub.tagline}
+                  onChange={(e) => patchSection("member_hub", { tagline: e.target.value })}
+                  className="input-dark w-full"
+                />
+              </Field>
+              <div className="md:col-span-2">
+                <Field label="Deskripsi Tentang Komunitas">
+                  <textarea
+                    rows={3}
+                    value={config.member_hub.about_description}
+                    onChange={(e) =>
+                      patchSection("member_hub", { about_description: e.target.value })
+                    }
+                    className="input-dark w-full"
+                  />
+                </Field>
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-medium text-white/70">Benefit / Highlight Member</p>
+              <StringListEditor
+                items={config.member_hub.about_highlights}
+                placeholder="Highlight benefit member"
+                addLabel="Tambah Benefit"
+                onChange={(about_highlights) => patchSection("member_hub", { about_highlights })}
+              />
+            </div>
+            <div className="border-t border-white/10 pt-4">
+              <p className="mb-2 text-xs font-medium text-white/70">Aturan Komunitas</p>
+              <StringListEditor
+                items={config.member_hub.rules}
+                placeholder="Aturan komunitas"
+                addLabel="Tambah Aturan"
+                onChange={(rules) => patchSection("member_hub", { rules })}
+              />
+            </div>
+          </section>
+
+          <section className="panel space-y-4 p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="panel-title">Resources Global (Tab Resources di Member Area)</h2>
+                <p className="mt-0.5 text-xs text-white/45">
+                  Tampil di tab Resources untuk semua member, ditambah otomatis tautan materi dari kelas yang mereka miliki.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  patchSection("member_hub", {
+                    resources: [
+                      ...config.member_hub.resources,
+                      { title: "", description: "", url: "", category: "Template" },
+                    ],
+                  })
+                }
+                className="btn-outline"
+              >
+                + Tambah Resource
+              </button>
+            </div>
+            <div className="space-y-3">
+              {config.member_hub.resources.map((res, idx) => (
+                <div
+                  key={idx}
+                  className="space-y-2 rounded-xl border border-white/10 bg-black/25 p-3.5"
+                >
+                  <div className="grid gap-2 md:grid-cols-[1fr_160px_auto]">
+                    <input
+                      value={res.title}
+                      placeholder="Judul resource (mis. Template Prompt AI)"
+                      onChange={(e) => {
+                        const next = config.member_hub.resources.map((x, i) =>
+                          i === idx ? { ...x, title: e.target.value } : x,
+                        );
+                        patchSection("member_hub", { resources: next });
+                      }}
+                      className="input-dark"
+                    />
+                    <input
+                      value={res.category}
+                      placeholder="Kategori"
+                      onChange={(e) => {
+                        const next = config.member_hub.resources.map((x, i) =>
+                          i === idx ? { ...x, category: e.target.value } : x,
+                        );
+                        patchSection("member_hub", { resources: next });
+                      }}
+                      className="input-dark"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchSection("member_hub", {
+                          resources: config.member_hub.resources.filter((_, i) => i !== idx),
+                        })
+                      }
+                      className="btn-danger"
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                  <input
+                    type="url"
+                    value={res.url}
+                    placeholder="https://..."
+                    onChange={(e) => {
+                      const next = config.member_hub.resources.map((x, i) =>
+                        i === idx ? { ...x, url: e.target.value } : x,
+                      );
+                      patchSection("member_hub", { resources: next });
+                    }}
+                    className="input-dark w-full"
+                  />
+                  <input
+                    value={res.description}
+                    placeholder="Deskripsi singkat"
+                    onChange={(e) => {
+                      const next = config.member_hub.resources.map((x, i) =>
+                        i === idx ? { ...x, description: e.target.value } : x,
+                      );
+                      patchSection("member_hub", { resources: next });
+                    }}
+                    className="input-dark w-full"
+                  />
+                </div>
+              ))}
             </div>
           </section>
         </div>
