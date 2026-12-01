@@ -103,4 +103,32 @@ test("Member Area has 4 Skool tabs, Course Player has per-lesson Q&A, Admin has 
     "utf8",
   );
   assert.match(sidebarSrc, /\/admin\/discussions/);
+
+  const panduanSrc = fs.readFileSync(
+    path.join(root, "src/app/learn/panduan/page.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(panduanSrc, /redirect\("\/learn\/login"\)/);
+});
+
+test("community RBAC: per-product Tag Level controls single-payment lifetime course access without breaking existing Inner Circle", () => {
+  // Single-payment course (tier: lifetime, is_all_access: false) tagged ai-agent-circle
+  const singleAiAgent = resolveMemberCommunityAccess({
+    member: { tier: "lifetime", payment_option: "lifetime", is_all_access: false, billing_status: "active" },
+    ownedClassSlugs: ["kelas-bangun-hermes-agent"],
+    ownedProductCircles: ["ai-agent-circle"],
+  });
+  assert.equal(singleAiAgent.role, "ai_agent");
+  assert.equal(singleAiAgent.badge, "AI Agent Circle");
+  assert.deepEqual(singleAiAgent.allowedCircles, ["connect-circle", "ai-agent-circle"]);
+
+  // Existing lifetime Inner Circle member (is_all_access: true) still gets Inner Circle + all circles
+  const existingInner = resolveMemberCommunityAccess({
+    member: { tier: "lifetime", is_all_access: true, billing_status: "active" },
+    ownedClassSlugs: ["kelas-bangun-hermes-agent"],
+    ownedProductCircles: ["ai-agent-circle"],
+  });
+  assert.equal(existingInner.role, "inner");
+  assert.equal(existingInner.badge, "Inner Circle");
+  assert.equal(existingInner.allowedCircles.length, COMMUNITY_CIRCLES.length);
 });

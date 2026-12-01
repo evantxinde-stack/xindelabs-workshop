@@ -57,6 +57,7 @@ export function resolveMemberCommunityAccess(input: {
     owned_classes?: string[] | null;
   } | null;
   ownedClassSlugs?: string[];
+  ownedProductCircles?: CircleSlug[];
   isAdmin?: boolean;
 }): ResolvedMemberAccess {
   if (input.isAdmin) {
@@ -70,9 +71,17 @@ export function resolveMemberCommunityAccess(input: {
   const m = input.member;
   const revoked = m?.billing_status === "revoked";
   const ownedSlugs = (input.ownedClassSlugs ?? []).map((s) => s.toLowerCase());
+  const productCircles = input.ownedProductCircles ?? [];
+  const hasExplicitCircles = productCircles.length > 0;
   const rawProduct = String(m?.product ?? "").toLowerCase();
 
-  const isVip = !revoked && Boolean(m?.is_vip || /vip|mentoring/.test(rawProduct));
+  const isVip =
+    !revoked &&
+    Boolean(
+      m?.is_vip ||
+        productCircles.includes("vip-circle") ||
+        /vip|mentoring/.test(rawProduct),
+    );
   if (isVip) {
     return {
       role: "vip",
@@ -81,14 +90,14 @@ export function resolveMemberCommunityAccess(input: {
     };
   }
 
-  const isLifetime =
+  const isInnerCircle =
     !revoked &&
     Boolean(
       m?.is_all_access ||
-        m?.tier === "lifetime" ||
-        m?.payment_option === "lifetime",
+        productCircles.includes("inner-circle") ||
+        (!hasExplicitCircles && (m?.tier === "lifetime" || m?.payment_option === "lifetime")),
     );
-  if (isLifetime) {
+  if (isInnerCircle) {
     return {
       role: "inner",
       badge: "Inner Circle",
@@ -96,13 +105,15 @@ export function resolveMemberCommunityAccess(input: {
     };
   }
 
-  const hasAiAgentClass =
+  const hasAiAgentCircle =
     !revoked &&
-    (ownedSlugs.some((s) => /hermes|agent|ai|byopa|workshop/.test(s)) ||
-      ownedSlugs.length > 0 ||
-      /hermes|agent|byopa/.test(rawProduct));
+    (productCircles.includes("ai-agent-circle") ||
+      (!hasExplicitCircles &&
+        (ownedSlugs.some((s) => /hermes|agent|ai|byopa|workshop/.test(s)) ||
+          ownedSlugs.length > 0 ||
+          /hermes|agent|byopa/.test(rawProduct))));
 
-  if (hasAiAgentClass) {
+  if (hasAiAgentCircle) {
     return {
       role: "ai_agent",
       badge: "AI Agent Circle",

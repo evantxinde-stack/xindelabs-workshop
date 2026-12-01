@@ -6,24 +6,35 @@ import {
   resolveMemberCommunityAccess,
   type CircleSlug,
 } from "@/lib/community";
+import { parseJsonValue } from "@/lib/content";
+import { normalizeProductMeta } from "@/lib/product-meta";
 
 async function getMemberContext() {
   const [{ user, member }, isAdmin] = await Promise.all([learnMember(), isAdminMember()]);
   if (!user && !isAdmin) return null;
 
   const email = (user?.email || "admin@xindelabs.web.id").toLowerCase();
-  const [{ data: classes }, { data: orders }] = await Promise.all([
+  const [{ data: classes }, { data: orders }, { data: metaSetting }] = await Promise.all([
     admin.from("classes").select("id,slug,product_type").eq("is_published", true),
     user?.email
       ? admin.from("orders").select("class_id,product,status").eq("email", user.email).eq("status", "paid")
       : Promise.resolve({ data: [] }),
+    admin.from("settings").select("value").eq("key", "product_catalog_meta").maybeSingle(),
   ]);
 
-  const ownedSlugs = (classes ?? [])
-    .filter((c: any) => ownsClass(member, c, orders ?? []))
-    .map((c: any) => String(c.slug));
+  const ownedClasses = (classes ?? []).filter((c: any) => ownsClass(member, c, orders ?? []));
+  const ownedSlugs = ownedClasses.map((c: any) => String(c.slug));
+  const metaMap = parseJsonValue(metaSetting?.value) as Record<string, unknown>;
+  const ownedProductCircles: CircleSlug[] = ownedClasses.map(
+    (c: any) => normalizeProductMeta(metaMap[c.id] ?? metaMap[c.slug], c.product_type).community_circle,
+  );
 
-  const access = resolveMemberCommunityAccess({ member, ownedClassSlugs: ownedSlugs, isAdmin });
+  const access = resolveMemberCommunityAccess({
+    member,
+    ownedClassSlugs: ownedSlugs,
+    ownedProductCircles,
+    isAdmin,
+  });
   const name = isAdmin ? "Xinde (Admin)" : String(member?.name || email.split("@")[0]);
 
   return { email, name, isAdmin, access };

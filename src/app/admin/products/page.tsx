@@ -6,6 +6,7 @@ import { Section } from "../shared";
 import {
   FULFILLMENT_OPTIONS,
   PRODUCT_CATEGORY_PRESETS,
+  defaultCircleForDbType,
   inferDbProductType,
   normalizeProductMeta,
   type DbProductType,
@@ -13,6 +14,7 @@ import {
   type ProductDownloadLink,
   type ProductMeta,
 } from "@/lib/product-meta";
+import { COMMUNITY_CIRCLES, type CircleSlug } from "@/lib/community";
 
 type BillingMode = "single" | "subscription";
 
@@ -51,6 +53,7 @@ type FormState = {
   product_type: DbProductType;
   category: string;
   fulfillment: FulfillmentType;
+  community_circle: CircleSlug;
   delivery_links: ProductDownloadLink[];
   highlights: string[];
   cta_label: string;
@@ -104,6 +107,7 @@ function blankForm(): FormState {
     product_type: "course",
     category: "Kelas Online",
     fulfillment: "lms",
+    community_circle: "ai-agent-circle",
     delivery_links: [],
     highlights: [],
     cta_label: "",
@@ -145,6 +149,7 @@ function rowToForm(row: ClassRow, mode: BillingMode): FormState {
     product_type: row.product_type || "course",
     category: meta.category,
     fulfillment: meta.fulfillment,
+    community_circle: meta.community_circle,
     delivery_links: meta.delivery_links,
     highlights: meta.highlights,
     cta_label: meta.cta_label,
@@ -186,6 +191,7 @@ function buildPayload(form: FormState, mode: BillingMode) {
     {
       category: form.category.trim() || "Produk Digital",
       fulfillment: form.fulfillment,
+      community_circle: form.community_circle,
       delivery_links: form.delivery_links
         .map((l) => ({ label: l.label.trim() || "Download / Buka Akses", url: l.url.trim() }))
         .filter((l) => l.url.length > 0),
@@ -352,6 +358,7 @@ export default function AdminProductsPage() {
       category: preset.label,
       product_type: preset.dbType,
       fulfillment: preset.fulfillment,
+      community_circle: defaultCircleForDbType(preset.dbType),
     }));
   }
 
@@ -702,6 +709,22 @@ export default function AdminProductsPage() {
                     onChange={(e) => set("category", e.target.value)}
                     required
                   />
+                </Field>
+                <Field
+                  label="Tag Level / Akses Community Circle"
+                  hint="Menentukan badge & ruang Community yang otomatis terbuka untuk pembeli produk ini."
+                >
+                  <select
+                    className="input-dark w-full"
+                    value={form.community_circle}
+                    onChange={(e) => set("community_circle", e.target.value as CircleSlug)}
+                  >
+                    {COMMUNITY_CIRCLES.map((c) => (
+                      <option key={c.slug} value={c.slug}>
+                        {c.name} — {c.shortDesc}
+                      </option>
+                    ))}
+                  </select>
                 </Field>
               </div>
 

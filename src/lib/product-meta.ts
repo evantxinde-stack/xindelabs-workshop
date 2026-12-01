@@ -1,6 +1,21 @@
+import type { CircleSlug } from "./community";
+
 export type DbProductType = "course" | "workshop" | "vip" | "bundle";
 
 export type FulfillmentType = "lms" | "file_link" | "event" | "community" | "hybrid";
+
+const VALID_CIRCLES: CircleSlug[] = [
+  "connect-circle",
+  "ai-agent-circle",
+  "inner-circle",
+  "vip-circle",
+];
+
+export function defaultCircleForDbType(dbType?: string | null): CircleSlug {
+  if (dbType === "vip") return "vip-circle";
+  if (dbType === "bundle") return "inner-circle";
+  return "ai-agent-circle";
+}
 
 export type ProductDownloadLink = {
   label: string;
@@ -25,6 +40,7 @@ export type ProductCrossSellConfig = {
 export type ProductMeta = {
   category: string; // bebas / custom: "Kelas", "E-Book", "Template", "Toolkit", dll.
   fulfillment: FulfillmentType;
+  community_circle: CircleSlug;
   delivery_links: ProductDownloadLink[];
   highlights: string[];
   cta_label: string;
@@ -121,9 +137,16 @@ export function normalizeProductMeta(raw: unknown, dbType?: string | null): Prod
       ? null
       : Number(src.bump_strike_price);
 
+  const community_circle: CircleSlug =
+    typeof src.community_circle === "string" &&
+    VALID_CIRCLES.includes(src.community_circle as CircleSlug)
+      ? (src.community_circle as CircleSlug)
+      : defaultCircleForDbType(dbType);
+
   return {
     category,
     fulfillment,
+    community_circle,
     delivery_links,
     highlights,
     cta_label: typeof src.cta_label === "string" ? src.cta_label.trim() : "",

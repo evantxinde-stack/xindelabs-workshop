@@ -32,10 +32,11 @@ async function provisionForOrder(order: { product: string; tier?: string | null;
     bumpProduct = bumpCls?.slug ?? null;
   }
   const option = order.payment_option === "annual" ? "annual" : "lifetime";
+  const resolvedTier = order.tier ?? (option === "lifetime" ? "lifetime" : "yearly");
   for (const slug of [product, bumpProduct]) {
     if (!slug) continue;
     try {
-      await provisionLmsAccess({ email: lead.email, name: lead.name, tier: order.tier ?? "yearly", product: slug, payment_option: option });
+      await provisionLmsAccess({ email: lead.email, name: lead.name, tier: resolvedTier, product: slug, payment_option: option });
     } catch (e) {
       console.error("[order] lms provision failed", {
         leadId: order.lead_id,

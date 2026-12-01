@@ -7,7 +7,9 @@ import { billingAccess, isAdminMember, ownsClass } from "../access";
 import { renewalWindow } from "@/lib/billing";
 import { doneLessonIds, progressPct } from "@/lib/learning";
 import { parseLessonContent } from "@/lib/lesson-content";
-import { resolveMemberCommunityAccess } from "@/lib/community";
+import { resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
+import { parseJsonValue } from "@/lib/content";
+import { normalizeProductMeta } from "@/lib/product-meta";
 import { getSiteConfig } from "@/lib/site-config.server";
 import MemberAccountMenu from "@/components/MemberAccountMenu";
 import MemberHub, { type CourseResourceLink } from "./member-hub";
@@ -45,6 +47,7 @@ export default async function Dashboard({ searchParams }: Props) {
     memberCountRes,
     site,
     postsRes,
+    metaSettingRes,
   ] = await Promise.all([
     userEmail
       ? admin.from("members").select("*").eq("email", userEmail).maybeSingle()
@@ -74,6 +77,7 @@ export default async function Dashboard({ searchParams }: Props) {
       .order("is_pinned", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(30),
+    admin.from("settings").select("value").eq("key", "product_catalog_meta").maybeSingle(),
   ]);
 
   const allClasses = (classes ?? []) as ClassRow[];
@@ -161,9 +165,15 @@ export default async function Dashboard({ searchParams }: Props) {
     }
   }
 
+  const metaMap = parseJsonValue(metaSettingRes?.data?.value) as Record<string, unknown>;
+  const ownedProductCircles: CircleSlug[] = active.map(
+    (c) => normalizeProductMeta(metaMap[c.id] ?? metaMap[c.slug], c.product_type).community_circle,
+  );
+
   const communityAccess = resolveMemberCommunityAccess({
     member,
     ownedClassSlugs: active.map((c) => c.slug),
+    ownedProductCircles,
     isAdmin,
   });
 

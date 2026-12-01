@@ -306,8 +306,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     resources: [
       {
         title: "Panduan Mulai Cepat XindeLabs",
-        description: "Peta belajar dari nol sampai AI agent pertamamu aktif 24/7.",
-        url: "https://xindelabs.web.id/tutorial",
+        description: "Peta belajar dari nol sampai AI agent pertamamu aktif 24/7 — langsung baca tanpa daftar.",
+        url: "/learn/panduan",
         category: "Panduan",
       },
     ],
