@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import { admin } from "@/lib/supabase/server";
-import { LearnShell, type ClassRow } from "../catalog";
+import { type ClassRow } from "../catalog";
 import { billingAccess, isAdminMember, ownsClass } from "../access";
 import { renewalWindow } from "@/lib/billing";
 import { doneLessonIds, progressPct } from "@/lib/learning";
@@ -10,8 +10,16 @@ import { parseLessonContent } from "@/lib/lesson-content";
 import { resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
 import { parseJsonValue } from "@/lib/content";
 import { normalizeProductMeta } from "@/lib/product-meta";
+import {
+  filterNotificationsForMember,
+  normalizeNotificationPref,
+  normalizeNotifications,
+} from "@/lib/notifications";
 import { getSiteConfig } from "@/lib/site-config.server";
-import MemberAccountMenu from "@/components/MemberAccountMenu";
+import MemberAccountMenu, {
+  type MemberCertItem,
+  type MemberPurchaseItem,
+} from "@/components/MemberAccountMenu";
 import MemberHub, { type CourseResourceLink } from "./member-hub";
 
 export const dynamic = "force-dynamic";
@@ -37,17 +45,20 @@ export default async function Dashboard({ searchParams }: Props) {
   }
 
   if (!userEmail && !isAdmin) redirect("/learn/login");
-  const email = userEmail || "admin@xindelabs.web.id";
+  const email = (userEmail || "admin@xindelabs.web.id").toLowerCase();
 
   const [
     { data: member },
     { data: classes },
     { data: vip },
     { data: orders },
+    { data: certRows },
     memberCountRes,
     site,
     postsRes,
     metaSettingRes,
+    notifSettingRes,
+    notifPrefsRes,
   ] = await Promise.all([
     userEmail
       ? admin.from("members").select("*").eq("email", userEmail).maybeSingle()
@@ -66,7 +77,19 @@ export default async function Dashboard({ searchParams }: Props) {
       .limit(1)
       .maybeSingle(),
     userEmail
-      ? admin.from("orders").select("class_id,product,status").eq("email", userEmail).eq("status", "paid")
+      ? admin
+          .from("orders")
+          .select("id,class_id,product,status,amount,paid_at,created_at")
+          .eq("email", userEmail)
+          .eq("status", "paid")
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] }),
+    userEmail
+      ? admin
+          .from("certificates")
+          .select("certificate_number,class_id,created_at")
+          .eq("email", email)
+          .order("created_at", { ascending: false })
       : Promise.resolve({ data: [] }),
     admin.from("members").select("id", { count: "exact", head: true }),
     getSiteConfig(),
@@ -78,13 +101,14 @@ export default async function Dashboard({ searchParams }: Props) {
       .order("created_at", { ascending: false })
       .limit(30),
     admin.from("settings").select("value").eq("key", "product_catalog_meta").maybeSingle(),
+    admin.from("settings").select("value").eq("key", "member_notifications").maybeSingle(),
+    admin.from("settings").select("value").eq("key", "member_notification_prefs").maybeSingle(),
   ]);
 
   const allClasses = (classes ?? []) as ClassRow[];
   const ownedIds = isAdmin
     ? allClasses.map((x) => x.id)
     : allClasses.filter((x) => ownsClass(member, x, orders ?? [])).map((x) => x.id);
-
   const lockedIds = allClasses.filter((x) => !ownedIds.includes(x.id)).map((x) => x.id);
 
   const [{ data: lessons }, { data: progressRows }, { data: lockedLessonRows }] = await Promise.all([
@@ -148,10 +172,12 @@ export default async function Dashboard({ searchParams }: Props) {
     };
   });
 
-  const classById = new Map(active.map((c) => [c.id, c]));
+  const allClassById = new Map(allClasses.map((c) => [c.id, c]));
+  const allClassBySlug = new Map(allClasses.map((c) => [c.slug, c]));
+
   const courseResources: CourseResourceLink[] = [];
   for (const lesson of lessons ?? []) {
-    const cls = classById.get(lesson.class_id);
+    const cls = allClassById.get(lesson.class_id);
     if (!cls) continue;
     const parsed = parseLessonContent(lesson.content, lesson.pdf_url);
     for (const link of parsed.links) {
@@ -177,6 +203,35 @@ export default async function Dashboard({ searchParams }: Props) {
     isAdmin,
   });
 
+  const allNotifs = normalizeNotifications(parseJsonValue(notifSettingRes?.data?.value));
+  const prefsMap = (parseJsonValue(notifPrefsRes?.data?.value) || {}) as Record<string, unknown>;
+  const notifPref = normalizeNotificationPref(prefsMap[email]);
+  const { items: memberNotifs, unreadCount } = filterNotificationsForMember(
+    allNotifs,
+    communityAccess.allowedCircles,
+    notifPref,
+  );
+
+  const certificates: MemberCertItem[] = (certRows ?? []).map((c: any) => ({
+    certificate_number: String(c.certificate_number),
+    class_title: allClassById.get(c.class_id)?.title || "Kelas XindeLabs",
+    created_at: c.created_at ?? null,
+  }));
+
+  const purchases: MemberPurchaseItem[] = (orders ?? []).map((o: any) => ({
+    id: String(o.id),
+    title:
+      allClassById.get(o.class_id)?.title ||
+      allClassBySlug.get(o.product)?.title ||
+      String(o.product || "Produk XindeLabs"),
+    amount: o.amount != null ? Number(o.amount) : null,
+    status: String(o.status || "paid"),
+    paid_at: o.paid_at ?? null,
+    created_at: o.created_at ?? null,
+  }));
+
+  const memberName = isAdmin && !member?.name ? "Xinde (Admin)" : member?.name || email;
+
   const sp = searchParams ? await searchParams : {};
   const rawTab = sp?.tab;
   const initialTab =
@@ -185,9 +240,9 @@ export default async function Dashboard({ searchParams }: Props) {
       : "classroom";
 
   return (
-    <LearnShell memberEmail={email}>
+    <div className="min-h-screen bg-[#04110D] text-white">
       <MemberHub
-        memberName={isAdmin && !member?.name ? "Xinde (Admin)" : member?.name || email}
+        memberName={memberName}
         memberEmail={email}
         memberProduct={String(member?.product || "")}
         isAdmin={isAdmin}
@@ -208,8 +263,21 @@ export default async function Dashboard({ searchParams }: Props) {
         initialTab={initialTab}
         initialPosts={initialPosts}
         initialComments={initialComments}
-        accountMenu={<MemberAccountMenu />}
+        initialNotifications={memberNotifs}
+        initialUnreadCount={unreadCount}
+        initialNotifEnabled={notifPref.enabled}
+        accountMenu={
+          <MemberAccountMenu
+            memberName={memberName}
+            memberEmail={email}
+            badge={communityAccess.badge}
+            isAdmin={isAdmin}
+            certificates={certificates}
+            purchases={purchases}
+            initialNotifEnabled={notifPref.enabled}
+          />
+        }
       />
-    </LearnShell>
+    </div>
   );
 }

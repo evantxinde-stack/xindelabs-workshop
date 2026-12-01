@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { COMMUNITY_CIRCLES, badgeStyle, type CircleSlug } from "@/lib/community";
+import type { MemberNotification, NotificationTarget } from "@/lib/notifications";
 
 type QaRow = {
   id: string;
@@ -47,6 +48,7 @@ type Props = {
   initialDiscussions: QaRow[];
   initialPosts: PostRow[];
   initialComments: CommentRow[];
+  initialNotifications?: MemberNotification[];
   classes: { id: string; slug: string; title: string }[];
   lessons: { id: string; title: string; class_id: string }[];
 };
@@ -69,16 +71,25 @@ export default function DiscussionsInbox({
   initialDiscussions,
   initialPosts,
   initialComments,
+  initialNotifications = [],
   classes,
   lessons,
 }: Props) {
-  const [tab, setTab] = useState<"qa" | "community">("qa");
+  const [tab, setTab] = useState<"qa" | "community" | "notifications">("qa");
   const [qaFilter, setQaFilter] = useState<"unanswered" | "resolved" | "all">("unanswered");
   const [circleFilter, setCircleFilter] = useState<string>("all");
 
   const [discussions, setDiscussions] = useState<QaRow[]>(initialDiscussions);
   const [posts, setPosts] = useState<PostRow[]>(initialPosts);
   const [comments, setComments] = useState<CommentRow[]>(initialComments);
+  const [notifications, setNotifications] = useState<MemberNotification[]>(initialNotifications);
+
+  // Notification composer
+  const [notifTarget, setNotifTarget] = useState<NotificationTarget>("all");
+  const [notifTitle, setNotifTitle] = useState("");
+  const [notifBody, setNotifBody] = useState("");
+  const [notifLink, setNotifLink] = useState("");
+  const [notifSending, setNotifSending] = useState(false);
 
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
@@ -279,6 +290,52 @@ export default function DiscussionsInbox({
     }
   }
 
+  async function createNotification(e: React.FormEvent) {
+    e.preventDefault();
+    if (!notifTitle.trim() || !notifBody.trim()) return;
+    setNotifSending(true);
+    setStatusMsg("");
+    try {
+      const res = await fetch("/api/admin/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: notifTitle.trim(),
+          body: notifBody.trim(),
+          link: notifLink.trim(),
+          circle: notifTarget,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setStatusMsg(json.error || "Gagal mengirim notifikasi");
+      } else if (json.data) {
+        setNotifications((prev) => [json.data, ...prev]);
+        setNotifTitle("");
+        setNotifBody("");
+        setNotifLink("");
+        setStatusMsg("Notifikasi update berhasil dikirim ke lonceng member ✓");
+      }
+    } finally {
+      setNotifSending(false);
+    }
+  }
+
+  async function deleteNotification(id: string) {
+    if (!confirm("Hapus notifikasi ini?")) return;
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/admin/notifications?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setNotifications((prev) => prev.filter((n) => n.id !== id));
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -325,6 +382,17 @@ export default function DiscussionsInbox({
             }`}
           >
             Community Feed ({posts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("notifications")}
+            className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              tab === "notifications"
+                ? "bg-[#00FF88] text-[#050A07]"
+                : "border border-white/15 text-white/70 hover:text-white"
+            }`}
+          >
+            🔔 Notifikasi ({notifications.length})
           </button>
         </div>
       </div>
@@ -723,6 +791,124 @@ export default function DiscussionsInbox({
                   </article>
                 );
               })}
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* ===================== TAB 3: NOTIFIKASI UPDATE ===================== */}
+      {tab === "notifications" ? (
+        <div className="space-y-6">
+          <form
+            onSubmit={createNotification}
+            className="space-y-3 rounded-2xl border border-[#00FF88]/35 bg-[#0B1F16] p-5"
+          >
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[#00FF88]">
+                // kirim notifikasi update ke member area
+              </p>
+              <p className="mt-1 text-xs text-white/55">
+                Muncul langsung di ikon lonceng pojok kanan atas Member Area bagi member yang mengaktifkan notifikasi.
+              </p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block font-mono text-[11px] uppercase text-white/55">
+                  Target Penerima
+                </label>
+                <select
+                  value={notifTarget}
+                  onChange={(e) => setNotifTarget(e.target.value as NotificationTarget)}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm text-white"
+                >
+                  <option value="all">Semua Member</option>
+                  {COMMUNITY_CIRCLES.map((c) => (
+                    <option key={c.slug} value={c.slug}>
+                      Khusus #{c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-mono text-[11px] uppercase text-white/55">
+                  Link Tujuan (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={notifLink}
+                  onChange={(e) => setNotifLink(e.target.value)}
+                  placeholder="/learn/course/... atau https://..."
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-black/30 px-3.5 py-2 text-sm text-white"
+                />
+              </div>
+            </div>
+
+            <input
+              type="text"
+              required
+              value={notifTitle}
+              onChange={(e) => setNotifTitle(e.target.value)}
+              placeholder="Judul update (mis. Modul Baru: Automasi WhatsApp AI Agent!)"
+              className="w-full rounded-xl border border-white/15 bg-black/30 px-4 py-2.5 text-sm text-white"
+            />
+            <textarea
+              required
+              rows={3}
+              value={notifBody}
+              onChange={(e) => setNotifBody(e.target.value)}
+              placeholder="Ringkasan singkat update atau info penting untuk member..."
+              className="w-full rounded-xl border border-white/15 bg-black/30 px-4 py-2.5 text-sm text-white"
+            />
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={notifSending}
+                className="rounded-xl bg-[#00FF88] px-5 py-2 text-xs font-bold text-[#050A07] hover:bg-[#5cffb3] disabled:opacity-50"
+              >
+                {notifSending ? "Mengirim..." : "Kirim Notifikasi"}
+              </button>
+            </div>
+          </form>
+
+          {notifications.length === 0 ? (
+            <div className="rounded-2xl border border-white/10 bg-[#0A140E] p-8 text-center text-sm text-white/50">
+              Belum ada notifikasi yang dikirim.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {notifications.map((n) => (
+                <article
+                  key={n.id}
+                  className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-[#163020] bg-[#0A140E] p-5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="rounded-md border border-[#00FF88]/30 bg-[#00FF88]/10 px-2 py-0.5 font-mono text-[10px] text-[#00FF88]">
+                        {n.circle === "all"
+                          ? "Semua Member"
+                          : `#${COMMUNITY_CIRCLES.find((c) => c.slug === n.circle)?.name || n.circle}`}
+                      </span>
+                      <span className="font-mono text-[11px] text-white/40">
+                        {fmtDate(n.created_at)}
+                      </span>
+                    </div>
+                    <h3 className="mt-2 text-base font-bold text-white">{n.title}</h3>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-white/70">{n.body}</p>
+                    {n.link ? (
+                      <p className="mt-1.5 font-mono text-[11px] text-[#00FF88]">{n.link}</p>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyId === n.id}
+                    onClick={() => deleteNotification(n.id)}
+                    className="rounded-lg border border-red-400/25 px-3 py-1.5 text-xs text-red-300/80 hover:bg-red-500/10"
+                  >
+                    Hapus
+                  </button>
+                </article>
+              ))}
             </div>
           )}
         </div>

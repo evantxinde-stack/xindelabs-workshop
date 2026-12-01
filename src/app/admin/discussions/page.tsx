@@ -1,5 +1,7 @@
 import { admin } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/admin-auth";
+import { parseJsonValue } from "@/lib/content";
+import { normalizeNotifications } from "@/lib/notifications";
 import DiscussionsInbox from "./inbox";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminDiscussionsPage() {
   await requireAdmin();
 
-  const [qaRes, postsRes, commentsRes, classesRes, lessonsRes] = await Promise.all([
+  const [qaRes, postsRes, commentsRes, classesRes, lessonsRes, notifRes] = await Promise.all([
     admin.from("lesson_discussions").select("*").order("created_at", { ascending: false }).limit(300),
     admin
       .from("community_posts")
@@ -18,9 +20,11 @@ export default async function AdminDiscussionsPage() {
     admin.from("community_comments").select("*").order("created_at", { ascending: true }).limit(500),
     admin.from("classes").select("id,slug,title"),
     admin.from("lessons").select("id,title,class_id"),
+    admin.from("settings").select("value").eq("key", "member_notifications").maybeSingle(),
   ]);
 
   const setupRequired = Boolean(qaRes.error || postsRes.error);
+  const initialNotifications = normalizeNotifications(parseJsonValue(notifRes.data?.value));
 
   return (
     <DiscussionsInbox
@@ -28,6 +32,7 @@ export default async function AdminDiscussionsPage() {
       initialDiscussions={qaRes.data ?? []}
       initialPosts={postsRes.data ?? []}
       initialComments={commentsRes.data ?? []}
+      initialNotifications={initialNotifications}
       classes={classesRes.data ?? []}
       lessons={lessonsRes.data ?? []}
     />
