@@ -81,19 +81,39 @@ export default async function Dashboard({ searchParams }: Props) {
     ? allClasses.map((x) => x.id)
     : allClasses.filter((x) => ownsClass(member, x, orders ?? [])).map((x) => x.id);
 
-  const [{ data: lessons }, { data: progressRows }] = ownedIds.length
-    ? await Promise.all([
-        admin
+  const lockedIds = allClasses.filter((x) => !ownedIds.includes(x.id)).map((x) => x.id);
+
+  const [{ data: lessons }, { data: progressRows }, { data: lockedLessonRows }] = await Promise.all([
+    ownedIds.length
+      ? admin
           .from("lessons")
           .select("id,class_id,sort_order,title,content,pdf_url")
           .in("class_id", ownedIds)
-          .order("sort_order"),
-        admin
+          .order("sort_order")
+      : Promise.resolve({ data: [] }),
+    ownedIds.length
+      ? admin
           .from("lesson_progress")
           .select("lesson_id,class_id,completed")
-          .eq("email", email),
-      ])
-    : [{ data: [] }, { data: [] }];
+          .eq("email", email)
+      : Promise.resolve({ data: [] }),
+    lockedIds.length
+      ? admin
+          .from("lessons")
+          .select("id,class_id,title,sort_order")
+          .in("class_id", lockedIds)
+          .order("sort_order")
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const lockedLessonsByClass: Record<string, { id: string; title: string; sort_order?: number }[]> = {};
+  for (const row of lockedLessonRows ?? []) {
+    (lockedLessonsByClass[row.class_id] ||= []).push({
+      id: row.id,
+      title: row.title,
+      sort_order: row.sort_order,
+    });
+  }
 
   const initialPosts = postsRes.error ? [] : (postsRes.data ?? []);
   const postIds = initialPosts.map((p: any) => p.id);
@@ -167,6 +187,7 @@ export default async function Dashboard({ searchParams }: Props) {
         vip={vip ?? null}
         activeClasses={activeWithProgress}
         lockedClasses={locked}
+        lockedLessonsByClass={lockedLessonsByClass}
         courseResources={courseResources}
         memberHubConfig={site.member_hub}
         globalConfig={site.global}

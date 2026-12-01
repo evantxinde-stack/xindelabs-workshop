@@ -60,6 +60,7 @@ type Props = {
   vip: { month_label: string; total_slots: number; remaining_slots: number } | null;
   activeClasses: (ClassRow & { progress: number; totalLessons: number })[];
   lockedClasses: ClassRow[];
+  lockedLessonsByClass?: Record<string, { id: string; title: string; sort_order?: number }[]>;
   courseResources: CourseResourceLink[];
   memberHubConfig: SiteConfig["member_hub"];
   globalConfig: SiteConfig["global"];
@@ -107,6 +108,7 @@ export default function MemberHub({
   vip,
   activeClasses,
   lockedClasses,
+  lockedLessonsByClass = {},
   courseResources,
   memberHubConfig,
   globalConfig,
@@ -471,7 +473,11 @@ export default function MemberHub({
                   ) : freeWorkshop ? (
                     <ProductCard key={x.id} item={x} />
                   ) : (
-                    <QuickUpsellModal key={x.id} item={x} />
+                    <QuickUpsellModal
+                      key={x.id}
+                      item={x}
+                      lessons={lockedLessonsByClass[x.id] ?? []}
+                    />
                   );
                 })}
               </div>

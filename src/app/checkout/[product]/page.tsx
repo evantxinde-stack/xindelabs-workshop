@@ -39,7 +39,7 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
   const item: any = cls || PRODUCTS[product];
   const page = product === "vip" ? "vip" : "fast_track";
   const { member: sessionMember } = await learnMember();
-  const memberPrice = Boolean(sessionMember && (sessionMember.is_all_access || sessionMember.is_vip));
+  const memberPrice = Boolean(sessionMember && sessionMember.billing_status !== "revoked");
 
   const leadRow = lead
     ? (await admin.from("leads").select("id,name,email,whatsapp").eq("id", lead).maybeSingle()).data
@@ -112,11 +112,11 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
     ? (cls as any).payment_options
     : ["lifetime"];
   const activeOption = options.includes("annual") ? "annual" : "lifetime";
+  const standardPrice = cls ? classPrice(cls as any, activeOption as any) : undefined;
+  const usingMemberPrice = Boolean(memberPrice && Number(cls?.member_cross_sell_price) > 0);
   const price =
-    (memberPrice && Number(cls?.member_cross_sell_price) > 0
-      ? Number(cls?.member_cross_sell_price)
-      : undefined) ||
-    (cls ? classPrice(cls as any, activeOption as any) : undefined) ||
+    (usingMemberPrice ? Number(cls?.member_cross_sell_price) : undefined) ||
+    standardPrice ||
     (cta?.props as any)?.price ||
     (product === "vip" ? "Rp2.999.000" : "Rp599.000 / tahun · Rp999.000 lifetime");
   const priceIdr = typeof price === "number" ? price : parsePrice(String(price));
@@ -124,12 +124,26 @@ export default async function CheckoutPage({ params, searchParams }: Props) {
   return (
     <div className="grid-bg relative flex min-h-screen flex-col items-center justify-center px-4 py-16 font-sans text-white">
       <main className="glass glow-border relative z-10 w-full max-w-md rounded-2xl p-6 shadow-xl md:p-8">
-        <h1 className="text-2xl font-bold">{site.checkout.title || "Checkout"}</h1>
-        <div className="mt-5 flex justify-between border-b border-white/10 pb-4">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-2xl font-bold">{site.checkout.title || "Checkout"}</h1>
+          {usingMemberPrice ? (
+            <span className="rounded-full border border-[#00ff88]/45 bg-[#00ff88]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#00ff88]">
+              Harga Member
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-5 flex items-baseline justify-between gap-3 border-b border-white/10 pb-4">
           <span className="text-white/70">{item.name || item.title}</span>
-          <span className="price-tag">
-            {typeof price === "number" ? `Rp${price.toLocaleString("id-ID")}` : price}
-          </span>
+          <div className="text-right">
+            <span className="price-tag">
+              {typeof price === "number" ? `Rp${price.toLocaleString("id-ID")}` : price}
+            </span>
+            {usingMemberPrice && typeof standardPrice === "number" && standardPrice > Number(price) ? (
+              <p className="font-mono text-[11px] text-white/40 line-through">
+                Rp{standardPrice.toLocaleString("id-ID")}
+              </p>
+            ) : null}
+          </div>
         </div>
         <p className="mt-5 text-sm text-white/50">{site.checkout.subtitle}</p>
         <div className="mt-5">
