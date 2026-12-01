@@ -28,7 +28,7 @@ test("catalog uses the free-access action instead of checkout for zero-price wor
 });
 
 test("free workshop entitlement bypasses paid billing status but paid classes do not", () => {
-  assert.match(gate, /const freeClass = \["workshop", "course"\]\.includes\(String\(cls\?\.product_type\)\) && Number\(cls\?\.price\) === 0/);
-  assert.match(gate, /if \(freeClass\)/);
+  assert.match(gate, /export function isFreeClass/);
+  assert.match(gate, /if \(isFreeClass\(cls\)\)/);
   assert.match(gate, /if \(access === "none"\) return false/);
 });

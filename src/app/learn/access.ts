@@ -2,9 +2,9 @@ import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 import { admin, } from "@/lib/supabase/server";
 import { ADMIN_COOKIE, sessionToken } from "@/lib/admin-session";
-import { billingAccess, ownsClass } from "@/lib/membership-access";
+import { billingAccess, isFreeClass, ownsClass } from "@/lib/membership-access";
 
-export { billingAccess, ownsClass };
+export { billingAccess, isFreeClass, ownsClass };
 
 export async function learnMember() {
   const token = (await cookies()).get("member_access_token")?.value;

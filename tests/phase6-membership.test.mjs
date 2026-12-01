@@ -23,12 +23,15 @@ test("all-access grants any class only when not revoked", () => {
   assert.equal(ownsClass({ is_all_access: true, billing_status: "revoked" }, { slug: "x" }), false);
 });
 
-test("free tutorial registrant never inherits lifetime access", () => {
-  // members.payment_option defaults to 'lifetime' on free signup; tier is authoritative.
+test("free tutorial registrant never inherits paid class access and null price is never free", () => {
+  // members.payment_option defaults to 'lifetime' on free signup; single-class ownership is authoritative.
   const free = { status: "free", tier: "free", payment_option: "lifetime", billing_status: "active", owned_classes: ["tutorial-bangun-hermes"] };
   const paid = { id: "c1", slug: "kelas-bangun-hermes-agent", product_type: "course", price: 599000 };
+  const nullPrice = { id: "c2", slug: "kelas-harga-kosong", product_type: "course", price: null };
   assert.equal(ownsClass(free, paid), false);
+  assert.equal(ownsClass(free, nullPrice), false);
   assert.equal(ownsClass(free, { id: "f1", slug: "tutorial-bangun-hermes", product_type: "course", price: 0 }), true);
-  assert.equal(ownsClass({ tier: "lifetime", payment_option: "lifetime", billing_status: "active" }, paid), true);
+  assert.equal(ownsClass({ tier: "lifetime", payment_option: "lifetime", billing_status: "active", owned_classes: ["kelas-bangun-hermes-agent"] }, paid), true);
+  assert.equal(ownsClass({ tier: "lifetime", payment_option: "lifetime", billing_status: "active", owned_classes: [] }, paid), false);
   assert.equal(isRenewal(free, "kelas-bangun-hermes-agent"), false);
 });

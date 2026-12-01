@@ -49,16 +49,23 @@ function isVipClass(cls: any): boolean {
   return value.includes("vip") || value.includes("mentoring");
 }
 
+export function isFreeClass(cls: any): boolean {
+  if (!["workshop", "course"].includes(String(cls?.product_type))) return false;
+  if (cls?.price === null || cls?.price === undefined || String(cls.price).trim() === "") {
+    return false;
+  }
+  if (Number(cls.price) !== 0) return false;
+  if (Number(cls?.annual_price) > 0 || Number(cls?.lifetime_price) > 0) return false;
+  return true;
+}
+
 export function ownsClass(member: any, cls: any, orders: any[] = []): boolean {
-  const freeClass = ["workshop", "course"].includes(String(cls?.product_type)) && Number(cls?.price) === 0;
+  if (isFreeClass(cls)) return Boolean(member); // gratis eksplisit (price === 0): cukup punya akun member
   const access = billingAccess(member);
-  if (freeClass) return Boolean(member); // gratis: cukup punya akun member, tak perlu entri produk
   if (access === "none") return false;
   if (isVipClass(cls)) return member.is_vip === true;
-  if (allAccess(member) || member.is_vip === true || member.tier === "lifetime") return true;
-  if (member.payment_option === "annual" || member.payment_option === "yearly") {
-    return classProductSlugs(cls).includes("kelas-bangun-hermes-agent") || classProductSlugs(cls).includes("build-your-own-personalized-agent");
-  }
+  if (allAccess(member)) return true;
+
   const slugs = classProductSlugs(cls);
   if (!slugs.length) return false;
   const products = memberProducts(member);
