@@ -114,6 +114,10 @@ export async function createInvoice(input: {
   amount?: number;
   productName?: string;
   classId?: string;
+  // Cookie Meta (_fbp/_fbc) untuk atribusi Conversions API. Tanpa ini event
+  // Purchase masuk Events Manager tapi tidak ter-attributed ke iklan.
+  fbp?: string;
+  fbc?: string;
 }): Promise<Invoice> {
   const product = PRODUCTS[input.product as keyof typeof PRODUCTS] ?? { name: input.product };
   if (!input.mobile) {
@@ -145,6 +149,10 @@ export async function createInvoice(input: {
         product: String(input.product),
         ...(input.tier ? { tier: String(input.tier) } : {}),
         ...(input.classId ? { classId: String(input.classId) } : {}),
+        // Mayar mengembalikan pixelFbp/pixelFbc null pada callback, jadi cookie
+        // Meta dititipkan di extraData supaya bisa dipakai server-side CAPI.
+        ...(input.fbp ? { fbp: String(input.fbp) } : {}),
+        ...(input.fbc ? { fbc: String(input.fbc) } : {}),
       },
     }),
   });
