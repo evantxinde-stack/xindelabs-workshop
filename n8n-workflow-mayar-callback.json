@@ -1,341 +1,807 @@
 {
-  "name": "Workshop - Mayar Callback + Auto Email",
-  "nodes": [
-    {
-      "parameters": {
-        "httpMethod": "POST",
-        "path": "mayar-callback",
-        "options": {}
-      },
-      "id": "1ab96bf2-b56f-4e25-b48f-869d731837c5",
-      "name": "Webhook: Mayar Callback",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [
-        256,
-        384
-      ],
-      "webhookId": "mayar-callback-workshop"
+ "name": "Workshop - Mayar Callback + Auto Email",
+ "description": null,
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "mayar-callback",
+    "options": {}
+   },
+   "id": "1ab96bf2-b56f-4e25-b48f-869d731837c5",
+   "name": "Webhook: Mayar Callback",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    304,
+    384
+   ],
+   "webhookId": "mayar-callback-workshop"
+  },
+  {
+   "parameters": {
+    "jsCode": "// ===== CALLBACK MAYAR — hardened (Lentera) =====\n// Token wajib, event payment.received + status PAID, anti-duplikat transaksi.\nconst raw = $input.first().json;\nconst body = raw.body && typeof raw.body === 'object' ? raw.body : raw;\nconst headers = raw.headers || {};\n\n// --- 1. Verifikasi token callback Mayar (wajib, fail-closed) ---\nconst expectedToken = $env.MAYAR_CALLBACK_TOKEN;\nconst gotToken = headers['x-callback-token'] || headers['X-Callback-Token'] || headers['x-callback-token'.toLowerCase()] || '';\nif (!expectedToken) throw new Error('Callback: MAYAR_CALLBACK_TOKEN belum diset di n8n env');\nif (String(gotToken) !== String(expectedToken)) throw new Error('Callback Mayar ditolak: token tidak valid');\n\n// --- 2. Parse payload ---\nconst event = String(body.event || '');\nconst data = body.data || {};\nconst s = data.status;\nconst statusPaid = s === true || s === 'true' || s === 'PAID' || s === 'paid' || s === 'SUCCESS' || s === 'success';\nconst txPaid = data.transactionStatus === 'paid' || data.transactionStatus === 'PAID';\nconst reference = String(data.transactionId || data.id || body.id || '').trim();\nconst email = String(data.customerEmail || '').trim().toLowerCase();\n\n// --- 3. Hanya event payment.received + PAID yang onboarding ---\nconst isPaid = event === 'payment.received' && (statusPaid || txPaid);\nif (isPaid && (!reference || !email)) {\n  throw new Error('Callback payment.received tidak lengkap: reference & email wajib');\n}\n\n// --- 4. Cek duplikat transaksi (lihat leads.notes) ---\nlet duplicate = false;\nif (isPaid) {\n  const rows = await this.helpers.httpRequest({\n    method: 'GET',\n    url: 'https://qxzvmnbhplgmspdxdbmg.supabase.co/rest/v1/leads?select=email,notes&email=eq.' + encodeURIComponent(email) + '&order=created_at.desc&limit=1',\n    headers: { apikey: $env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY },\n    json: true, timeout: 10000\n  });\n  const lead = Array.isArray(rows) && rows.length ? rows[0] : null;\n  const refs = String(lead && lead.notes || '').match(/payment_ref:([^\\s]+)/g) || [];\n  duplicate = refs.some((e) => e.slice('payment_ref:'.length) === reference);\n}\n\nreturn {\n  json: {\n    valid: true, event, isPaid: isPaid && !duplicate, duplicate, reference,\n    amount: Number(data.amount || 0),\n    customerName: data.customerName || '',\n    customerEmail: email,\n    customerMobile: data.customerMobile || '',\n    productId: data.productId || '',\n    productName: data.productName || '',\n    classId: data.classId || data.class_id || '',\n    classSlug: data.classSlug || data.class_slug || data.productSlug || data.product_slug || '',\n    productSlug: data.productSlug || data.product_slug || '',\n    pixelFbp: data.pixelFbp || '', pixelFbc: data.pixelFbc || '',\n    eventId: reference,\n    extraData: data.extraData || {},\n    raw: JSON.stringify(raw).slice(0, 2000)\n  }\n};"
+   },
+   "id": "9807863d-5ff6-47dd-bc9f-4f990238ca26",
+   "name": "Code: Parse Mayar Callback",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    496,
+    384
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 1
+     },
+     "conditions": [
+      {
+       "leftValue": "={{ $json.isPaid }}",
+       "rightValue": true,
+       "operator": {
+        "type": "boolean",
+        "operation": "true"
+       }
+      }
+     ],
+     "combinator": "and"
     },
-    {
-      "parameters": {
-        "jsCode": "// ===== CALLBACK MAYAR — hardened (Lentera) =====\n// Token wajib, event payment.received + status PAID, anti-duplikat transaksi.\nconst raw = $input.first().json;\nconst body = raw.body && typeof raw.body === 'object' ? raw.body : raw;\nconst headers = raw.headers || {};\n\n// --- 1. Verifikasi token callback Mayar (wajib, fail-closed) ---\nconst expectedToken = $env.MAYAR_CALLBACK_TOKEN;\nconst gotToken = headers['x-callback-token'] || headers['X-Callback-Token'] || headers['x-callback-token'.toLowerCase()] || '';\nif (!expectedToken) throw new Error('Callback: MAYAR_CALLBACK_TOKEN belum diset di n8n env');\nif (String(gotToken) !== String(expectedToken)) throw new Error('Callback Mayar ditolak: token tidak valid');\n\n// --- 2. Parse payload ---\nconst event = String(body.event || '');\nconst data = body.data || {};\nconst s = data.status;\nconst statusPaid = s === true || s === 'true' || s === 'PAID' || s === 'paid' || s === 'SUCCESS' || s === 'success';\nconst txPaid = data.transactionStatus === 'paid' || data.transactionStatus === 'PAID';\nconst reference = String(data.transactionId || data.id || body.id || '').trim();\nconst email = String(data.customerEmail || '').trim().toLowerCase();\n\n// --- 3. Hanya event payment.received + PAID yang onboarding ---\nconst isPaid = event === 'payment.received' && (statusPaid || txPaid);\nif (isPaid && (!reference || !email)) {\n  throw new Error('Callback payment.received tidak lengkap: reference & email wajib');\n}\n\n// --- 4. Cek duplikat transaksi (lihat leads.notes) ---\nlet duplicate = false;\nif (isPaid) {\n  const rows = await this.helpers.httpRequest({\n    method: 'GET',\n    url: 'https://qxzvmnbhplgmspdxdbmg.supabase.co/rest/v1/leads?select=email,notes&email=eq.' + encodeURIComponent(email) + '&order=created_at.desc&limit=1',\n    headers: { apikey: $env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY },\n    json: true, timeout: 10000\n  });\n  const lead = Array.isArray(rows) && rows.length ? rows[0] : null;\n  const refs = String(lead && lead.notes || '').match(/payment_ref:([^\\s]+)/g) || [];\n  duplicate = refs.some((e) => e.slice('payment_ref:'.length) === reference);\n}\n\nreturn {\n  json: {\n    valid: true, event, isPaid: isPaid && !duplicate, duplicate, reference,\n    amount: Number(data.amount || 0),\n    customerName: data.customerName || '',\n    customerEmail: email,\n    customerMobile: data.customerMobile || '',\n    productId: data.productId || '',\n    productName: data.productName || '',\n    classId: data.classId || data.class_id || '',\n    classSlug: data.classSlug || data.class_slug || data.productSlug || data.product_slug || '',\n    productSlug: data.productSlug || data.product_slug || '',\n    pixelFbp: data.pixelFbp || '', pixelFbc: data.pixelFbc || '',\n    raw: JSON.stringify(raw).slice(0, 2000)\n  }\n};"
+    "options": {}
+   },
+   "id": "fc631980-5a31-4ee3-892f-b88a8f1cbace",
+   "name": "IF: Pembayaran Sukses?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    704,
+    384
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Ambil discord_id lead + pastikan tier lifetime dari productId\nconst TIER_BY_PRODUCT_ID = {\n  'd8927ccd-4323-4500-b4f3-2f0e4f82acd1': 'yearly',\n  '56284414-f48b-47b9-af79-74d2b0f4b2dd': 'lifetime',\n  'cd838d9a-d47b-412a-93bd-b794f671c7e0': 'early-bird',\n  '6aa86b90-ced1-4607-91b4-c773f19154c1': 'regular',\n  'ed110ea7-d8ef-4b22-9d06-ce0447986293': 'early-bird',\n  '11cf4e1f-798a-4158-ab98-36c97a308ac2': 'regular'\n};\nconst p = $input.first().json;\nconst email = String(p.customerEmail || '').trim().toLowerCase();\n\nlet discordId = '';\nlet leadNotes = '';\nif (email) {\n  const rows = await this.helpers.httpRequest({\n    method: 'GET',\n    url: 'https://qxzvmnbhplgmspdxdbmg.supabase.co/rest/v1/leads?select=discord_id&email=eq.' + encodeURIComponent(email) + '&order=created_at.desc&limit=1',\n    headers: { apikey: $env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY },\n    json: true, timeout: 10000\n  });\n  const lead = Array.isArray(rows) && rows.length ? rows[0] : null;\n  discordId = String(lead && lead.discord_id || '').trim();\n  leadNotes = String(lead && lead.notes || '').trim();\n}\n\n// tier dari productId dulu; fallback deteksi nama produk lifetime\nlet tier = 'yearly';\nconst noteTier = String(leadNotes).match(/tier:(early-bird|regular|yearly|lifetime)/i);\nif (noteTier) tier = noteTier[1].toLowerCase();\nelse tier = TIER_BY_PRODUCT_ID[String(p.productId || '').toLowerCase()] || tier;\nif (!noteTier) {\n  const txt = [p.productName || '', p.raw || ''].join(' ').toLowerCase();\n  if (/life[\\s-]?time|lifetime/.test(txt)) tier = 'lifetime';\n}\n\nreturn {\n  json: {\n    email: email,\n    name: p.customerName || '',\n    mobile: p.customerMobile || '',\n    tier, discordId, notes: leadNotes,\n    classId: p.classId || p.class_id || '',\n    classSlug: p.classSlug || p.class_slug || '',\n    productSlug: p.productSlug || p.product_slug || '',\n    productName: p.productName || '',\n    amount: p.amount || 0,\n    reference: p.reference || '',\n    tierSource: TIER_BY_PRODUCT_ID[String(p.productId || '').toLowerCase()] ? 'productId' : 'productName'\n  }\n};"
+   },
+   "id": "f28e7069-1304-46ca-9d05-9978e88fdac1",
+   "name": "Code: Siapkan Data LMS",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    64,
+    224
+   ]
+  },
+  {
+   "parameters": {
+    "method": "PATCH",
+    "url": "= {{ 'https://qxzvmnbhplgmspdxdbmg.supabase.co/rest/v1/leads?email=eq.' + encodeURIComponent(String($('Code: Siapkan Data LMS').first().json.email || '').trim().toLowerCase()) }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
       },
-      "id": "9807863d-5ff6-47dd-bc9f-4f990238ca26",
-      "name": "Code: Parse Mayar Callback",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        496,
-        384
-      ]
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 1
-          },
-          "conditions": [
-            {
-              "leftValue": "={{ $json.isPaid }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "true"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
+      {
+       "name": "apikey",
+       "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
       },
-      "id": "fc631980-5a31-4ee3-892f-b88a8f1cbace",
-      "name": "IF: Pembayaran Sukses?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
-      "position": [
-        704,
-        384
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "// Ambil discord_id lead + pastikan tier lifetime dari productId\nconst TIER_BY_PRODUCT_ID = {\n  'd8927ccd-4323-4500-b4f3-2f0e4f82acd1': 'yearly',\n  '56284414-f48b-47b9-af79-74d2b0f4b2dd': 'lifetime',\n  'cd838d9a-d47b-412a-93bd-b794f671c7e0': 'early-bird',\n  '6aa86b90-ced1-4607-91b4-c773f19154c1': 'regular',\n  'ed110ea7-d8ef-4b22-9d06-ce0447986293': 'early-bird',\n  '11cf4e1f-798a-4158-ab98-36c97a308ac2': 'regular'\n};\nconst p = $input.first().json;\nconst email = String(p.customerEmail || '').trim().toLowerCase();\n\nlet discordId = '';\nlet leadNotes = '';\nif (email) {\n  const rows = await this.helpers.httpRequest({\n    method: 'GET',\n    url: 'https://qxzvmnbhplgmspdxdbmg.supabase.co/rest/v1/leads?select=discord_id&email=eq.' + encodeURIComponent(email) + '&order=created_at.desc&limit=1',\n    headers: { apikey: $env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY },\n    json: true, timeout: 10000\n  });\n  const lead = Array.isArray(rows) && rows.length ? rows[0] : null;\n  discordId = String(lead && lead.discord_id || '').trim();\n  leadNotes = String(lead && lead.notes || '').trim();\n}\n\n// tier dari productId dulu; fallback deteksi nama produk lifetime\nlet tier = 'yearly';\nconst noteTier = String(leadNotes).match(/tier:(early-bird|regular|yearly|lifetime)/i);\nif (noteTier) tier = noteTier[1].toLowerCase();\nelse tier = TIER_BY_PRODUCT_ID[String(p.productId || '').toLowerCase()] || tier;\nif (!noteTier) {\n  const txt = [p.productName || '', p.raw || ''].join(' ').toLowerCase();\n  if (/life[\\s-]?time|lifetime/.test(txt)) tier = 'lifetime';\n}\n\nreturn {\n  json: {\n    email: email,\n    name: p.customerName || '',\n    mobile: p.customerMobile || '',\n    tier, discordId, notes: leadNotes,\n    classId: p.classId || p.class_id || '',\n    classSlug: p.classSlug || p.class_slug || '',\n    productSlug: p.productSlug || p.product_slug || '',\n    productName: p.productName || '',\n    amount: p.amount || 0,\n    reference: p.reference || '',\n    tierSource: TIER_BY_PRODUCT_ID[String(p.productId || '').toLowerCase()] ? 'productId' : 'productName'\n  }\n};"
+      {
+       "name": "Authorization",
+       "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
       },
-      "id": "f28e7069-1304-46ca-9d05-9978e88fdac1",
-      "name": "Code: Siapkan Data LMS",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        0,
-        160
-      ]
+      {
+       "name": "Prefer",
+       "value": "return=minimal, resolution=ignore-duplicates"
+      }
+     ]
     },
-    {
-      "parameters": {
-        "method": "PATCH",
-        "url": "= {{ 'https://qxzvmnbhplgmspdxdbmg.supabase.co/rest/v1/leads?email=eq.' + encodeURIComponent(String($('Code: Siapkan Data LMS').first().json.email || '').trim().toLowerCase()) }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            },
-            {
-              "name": "apikey",
-              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
-            },
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
-            },
-            {
-              "name": "Prefer",
-              "value": "return=minimal, resolution=ignore-duplicates"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "= {{ JSON.stringify({ status: 'paid', notes: (($('Code: Siapkan Data LMS').first().json.notes || '') + ' payment_ref:' + $('Code: Parse Mayar Callback').first().json.reference).trim() }) }}",
-        "options": {
-          "timeout": 10000
-        }
-      },
-      "id": "5b7e67a4-743f-4b54-87dc-7846403470c7",
-      "name": "HTTP: Finalisasi Lead Paid",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        944,
-        -96
-      ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "https://xindelabs.web.id/api/provision-lms",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            },
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{$env.PROVISION_LMS_SECRET}}"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ email: $json.email, name: $json.name, mobile: $json.mobile, tier: $json.tier }) }}",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "id": "3be69b4c-1070-4d62-9c2b-eb199c304a31",
-      "name": "HTTP: Provision LMS Access",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1184,
-        64
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "// \\u2728 EMAIL AKSES \\u2014 dikirim via Resend setelah /api/provision-lms mengembalikan kredensial.\n// Token node ini berisi respons API, BUKAN payload Mayar \\u2014 jadi nama/email harus\n// diambil dari node Parse, password dari respons provisioning.\nconst parsed = $('Code: Parse Mayar Callback').first().json;\nconst prep = $('Code: Siapkan Data LMS').first().json;\nconst prov = $input.first().json || {};\n\nconst RESEND_FROM = $env.RESEND_FROM || 'XindeLabs <no-reply@xindelabs.web.id>';\nconst LMS_URL = String($env.NEXT_PUBLIC_LMS_URL || 'https://xindelabs-workshop.vercel.app').replace(/\\/+$/, '');\nconst DISCORD_URL = $env.DISCORD_INVITE_URL || 'https://discord.gg/JXZWZZRsre';\n\nconst provisioned = prov.ok === true && !!prov.lms_password;\nif (!provisioned) throw new Error('Provisioning LMS gagal: kredensial tidak tersedia');\nconst nama = String(parsed.customerName || '').trim();\nconst email = String(parsed.customerEmail || prov.email || '').trim().toLowerCase();\nconst TIER_LABELS = { lifetime: 'Life-Time', yearly: 'Tahunan', 'early-bird': 'Early Bird', regular: 'Reguler' };\nconst tierLabel = TIER_LABELS[prep.tier] || 'Reguler';\nconst rupiah = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');\n\nfunction esc(s) {\n  return String(s == null ? '' : s)\n    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\n}\n\nfunction row(label, value, mono) {\n  return '<tr><td style=\"padding:8px 0;color:#6b7280;font-size:14px;width:140px;vertical-align:top;\">' + label + '</td>' +\n    '<td style=\"padding:8px 0;color:#111827;font-size:14px;' +\n    (mono ? 'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;' : '') + '\">' + value + '</td></tr>';\n}\n\nconst kredensial = provisioned\n  ? '<div style=\"margin:24px 0;padding:20px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;\">' +\n      '<p style=\"margin:0 0 12px;font-weight:700;color:#065f46;font-size:16px;\">\\u2728 Akun Workshop lo sudah aktif</p>' +\n      '<table style=\"width:100%;border-collapse:collapse;\">' +\n        row('Login', '<a href=\"https://learn.xindelabs.web.id/learn/login\" style=\"color:#047857;\">https://learn.xindelabs.web.id/learn/login</a>', true) +\n        row('Email', esc(prov.email || email), true) +\n        row('Password', esc(prov.lms_password), true) +\n      '</table>' +\n      '<p style=\"margin:14px 0 0;color:#065f46;font-size:13px;\">Masuk pakai email + password di atas. Jangan share password ini ke siapa pun.</p>' +\n    '</div>'\n  : '<div style=\"margin:24px 0;padding:20px;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;\">' +\n      '<p style=\"margin:0 0 8px;font-weight:700;color:#991b1b;font-size:16px;\">Pembayaran diterima, akun sedang disiapkan</p>' +\n      '<p style=\"margin:0;color:#7f1d1d;font-size:14px;\">Sistem kami gagal membuat akses otomatis. Balas email ini supaya admin bisa mengaktifkan akun lo secara manual.</p>' +\n    '</div>';\n\nconst html =\n  '<div style=\"font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111827;\">' +\n  '<h1 style=\"font-size:20px;margin:0 0 4px;\">Pembayaran diterima</h1>' +\n  '<p style=\"margin:0 0 20px;color:#6b7280;font-size:14px;\">Terima kasih' + (nama ? ', ' + esc(nama) : '') + '.</p>' +\n  '<table style=\"width:100%;border-collapse:collapse;\">' +\n    row('Produk', 'Kelas XindeLabs \\u2014 ' + tierLabel) +\n    row('Dibayar', rupiah(parsed.amount), true) +\n    row('Referensi', esc(parsed.reference || '-'), true) +\n  '</table>' +\n  kredensial +\n  '<p style=\"margin:24px 0 6px;font-weight:600;font-size:15px;\">Join komunitas Discord</p>' +\n  '<p style=\"margin:0;font-size:14px;color:#4b5563;\">Diskusi, sharing prompt, dan sesi use-case bareng member lain: <a href=\"' + DISCORD_URL + '\" style=\"color:#047857;\">' + DISCORD_URL + '</a></p>' +\n  '<p style=\"margin:28px 0 0;color:#9ca3af;font-size:12px;\">Email ini dikirim otomatis. Balas email ini kalau ada kendala.</p>' +\n'</div>';\n\nreturn {\n  json: {\n    from: RESEND_FROM,\n    to: [email],\n    subject: provisioned ? 'Akses Kelas XindeLabs lo sudah aktif' : 'Pembayaran diterima \\u2014 akses sedang disiapkan',\n    html: html,\n    lms_password: provisioned ? prov.lms_password : '',\n    needs_manual: !provisioned\n  }\n};"
-      },
-      "id": "33b229a6-bdee-4784-854e-8d70996ecfe7",
-      "name": "Code: Siapkan Data untuk Auto Email",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        0,
-        368
-      ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "https://api.resend.com/emails",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Content-Type",
-              "value": "application/json"
-            },
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.RESEND_API_KEY }}"
-            }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ from: $json.from, to: $json.to, subject: $json.subject, html: $json.html }) }}",
-        "options": {
-          "timeout": 20000
-        }
-      },
-      "id": "e7f3ded1-e623-4c1b-92f9-a52b79199dff",
-      "name": "HTTP: Kirim Email (Resend)",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1184,
-        272
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "// Log callback yang bukan PAID (debug)\nconst payment = $input.first().json;\nreturn {\n  json: {\n    log: 'CALLBACK BUKAN PAID',\n    status: payment.status,\n    reference: payment.reference,\n    amount: payment.amount\n  }\n};"
-      },
-      "id": "754f8eb3-1ced-4f75-adef-2d3cedaec69a",
-      "name": "Code: Log Non-Paid",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        944,
-        512
-      ]
-    },
-    {
-      "parameters": {},
-      "id": "94fd5350-c7fe-4485-9a92-94ae36292d60",
-      "name": "Manual Trigger",
-      "type": "n8n-nodes-base.manualTrigger",
-      "typeVersion": 1,
-      "position": [
-        64,
-        384
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "// ===== DISCORD: data-driven role assignment =====\n// Class/workshop role comes from Supabase classes.discord_role_id.\n// Inner Circle is the all-access upgrade role.\nconst DISCORD_TOKEN = $env.DISCORD_BOT_TOKEN;\nconst GUILD_ID = '1260441398449143948';\nconst INNER_CIRCLE_ROLE = '1538779341368860673';\nconst AI_AGENT_CIRCLE_ROLE = '1260443455558254602';\nconst LEGACY_ROLES = {\n  yearly: AI_AGENT_CIRCLE_ROLE,\n  regular: AI_AGENT_CIRCLE_ROLE,\n  'early-bird': AI_AGENT_CIRCLE_ROLE,\n  lifetime: INNER_CIRCLE_ROLE,\n};\nconst SUPABASE_URL = String($env.SUPABASE_URL || 'https://qxzvmnbhplgmspdxdbmg.supabase.co').replace(/\\/+$/, '');\n\nconst prep = $('Code: Siapkan Data LMS').first().json;\nconst discordId = String(prep.discordId || '').trim();\nconst productText = [prep.productName, prep.productSlug, prep.classSlug, prep.notes].filter(Boolean).join(' ').toLowerCase();\nconst isInnerCircle = /inner[\\s_-]*circle|all[\\s_-]*access/.test(productText);\n\n// `this` is only bound to the n8n helpers at the top level of the node body,\n// so bind once and reuse it inside the helper functions below.\nconst httpJson = this.helpers.httpRequest.bind(this.helpers);\nasync function supabase(path) {\n  return await httpJson({\n    method: 'GET',\n    url: SUPABASE_URL + path,\n    headers: {\n      apikey: $env.SUPABASE_SERVICE_ROLE_KEY,\n      Authorization: 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY,\n    },\n    json: true,\n    timeout: 10000,\n  });\n}\n\nlet classMatch = null;\ntry {\n  const classes = await supabase('/rest/v1/classes?select=id,slug,title,discord_role_id&is_published=eq.true&order=sort_order');\n  const classId = String(prep.classId || '').trim();\n  const classSlug = String(prep.classSlug || prep.productSlug || '').trim().toLowerCase();\n  classMatch = (Array.isArray(classes) ? classes : []).find((c) =>\n    (classId && String(c.id) === classId) ||\n    (classSlug && String(c.slug || '').toLowerCase() === classSlug)\n  ) || null;\n  if (!classMatch) {\n    const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\n    classMatch = (Array.isArray(classes) ? classes : []).find((c) => {\n      const slug = norm(c.slug);\n      const title = norm(c.title);\n      const hay = norm(productText);\n      return (slug && hay.includes(slug)) || (title && hay.includes(title));\n    }) || null;\n  }\n  // Mayar payloads carry the Mayar product id, not our class slug: resolve the\n  // purchased class through the order row created at checkout.\n  if (!classMatch) {\n    const ref = String(prep.reference || '').trim();\n    if (ref) {\n      const ord = await supabase('/rest/v1/orders?select=class_id,product&mayar_transaction_id=eq.' + encodeURIComponent(ref) + '&limit=1');\n      const classId2 = ord && ord[0] ? String(ord[0].class_id || '').trim() : '';\n      if (classId2) {\n        const cls2 = await supabase('/rest/v1/classes?select=id,slug,title,discord_role_id&id=eq.' + encodeURIComponent(classId2) + '&limit=1');\n        classMatch = (cls2 && cls2[0]) || null;\n      }\n    }\n  }\n} catch (e) {\n  console.log('[discord] class role lookup failed:', e.message || e);\n}\n\nconst configuredRole = classMatch && String(classMatch.discord_role_id || '').trim();\nconst roleId = isInnerCircle\n  ? INNER_CIRCLE_ROLE\n  : (/^\\d{17,20}$/.test(configuredRole || '') ? configuredRole : (LEGACY_ROLES[String(prep.tier || 'yearly').toLowerCase()] || LEGACY_ROLES.yearly));\nconst roleSource = isInnerCircle ? 'inner-circle' : (configuredRole ? 'class.discord_role_id' : 'legacy-tier-fallback');\nconst out = {\n  ok: false,\n  discordId,\n  roleId,\n  roleSource,\n  classSlug: classMatch?.slug || String(prep.classSlug || ''),\n  classTitle: classMatch?.title || '',\n  step: '',\n  error: '',\n};\n\nif (!DISCORD_TOKEN) {\n  out.step = 'skip'; out.error = 'DISCORD_BOT_TOKEN belum diset';\n  return { json: out };\n}\nif (!discordId || !/^\\d{17,20}$/.test(discordId)) {\n  out.step = 'skip'; out.error = 'discord_id tidak valid/kosong: ' + JSON.stringify(discordId);\n  return { json: out };\n}\n\nconst base = 'https://discord.com/api/v10';\nconst auth = { Authorization: 'Bot ' + DISCORD_TOKEN, 'Content-Type': 'application/json' };\nout.step = 'lookup';\nconst mem = await this.helpers.httpRequest({\n  method: 'GET',\n  url: `${base}/guilds/${GUILD_ID}/members/${discordId}`,\n  headers: auth,\n  json: true,\n  timeout: 10000,\n}).catch((e) => { out.error = 'lookup gagal: ' + (e.message || e); return null; });\n\nif (!mem) {\n  out.step = 'lookup-fail'; out.error = 'User belum join server (invite link via email). Discord ID: ' + discordId;\n  return { json: out };\n}\n\nout.step = 'assign-role';\nconst r = await this.helpers.httpRequest({\n  method: 'PUT',\n  url: `${base}/guilds/${GUILD_ID}/members/${discordId}/roles/${roleId}`,\n  headers: auth,\n  timeout: 10000,\n  returnFullResponse: true,\n}).catch((e) => { out.error = 'assign role gagal: ' + (e.message || e); return null; });\n\nif (!r || (r.statusCode && r.statusCode >= 400)) {\n  out.step = 'assign-fail';\n  out.error = 'assign role HTTP ' + (r ? r.statusCode : 'null');\n  return { json: out };\n}\n\nout.ok = true;\nout.step = 'done';\nreturn { json: out };\n"
-      },
-      "id": "a63da288-9122-438e-9749-af6a297671fd",
-      "name": "Code: Discord Assign Role",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        460,
-        320
-      ]
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "= {{ JSON.stringify({ status: 'paid', notes: (($('Code: Siapkan Data LMS').first().json.notes || '') + ' payment_ref:' + $('Code: Parse Mayar Callback').first().json.reference).trim() }) }}",
+    "options": {
+     "timeout": 10000
     }
+   },
+   "id": "5b7e67a4-743f-4b54-87dc-7846403470c7",
+   "name": "HTTP: Finalisasi Lead Paid",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    16,
+    48
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://xindelabs.web.id/api/provision-lms",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ email: $json.email, name: $json.name, mobile: $json.mobile, tier: $json.tier }) }}",
+    "options": {
+     "timeout": 15000
+    }
+   },
+   "id": "3be69b4c-1070-4d62-9c2b-eb199c304a31",
+   "name": "HTTP: Provision LMS Access",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    528,
+    192
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "XBkZJ2YtOiD9tNKn",
+     "name": "Provision LMS Secret"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "// \\u2728 EMAIL AKSES \\u2014 dikirim via Resend setelah /api/provision-lms mengembalikan kredensial.\n// Token node ini berisi respons API, BUKAN payload Mayar \\u2014 jadi nama/email harus\n// diambil dari node Parse, password dari respons provisioning.\nconst parsed = $('Code: Parse Mayar Callback').first().json;\nconst prep = $('Code: Siapkan Data LMS').first().json;\nconst prov = $input.first().json || {};\n\nconst RESEND_FROM = $env.RESEND_FROM || 'XindeLabs <no-reply@xindelabs.web.id>';\nconst LMS_URL = String($env.NEXT_PUBLIC_LMS_URL || 'https://xindelabs-workshop.vercel.app').replace(/\\/+$/, '');\nconst DISCORD_URL = $env.DISCORD_INVITE_URL || 'https://discord.gg/JXZWZZRsre';\n\nconst provisioned = prov.ok === true && !!prov.lms_password;\nif (!provisioned) throw new Error('Provisioning LMS gagal: kredensial tidak tersedia');\nconst nama = String(parsed.customerName || '').trim();\nconst email = String(parsed.customerEmail || prov.email || '').trim().toLowerCase();\nconst TIER_LABELS = { lifetime: 'Life-Time', yearly: 'Tahunan', 'early-bird': 'Early Bird', regular: 'Reguler' };\nconst tierLabel = TIER_LABELS[prep.tier] || 'Reguler';\nconst rupiah = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');\n\nfunction esc(s) {\n  return String(s == null ? '' : s)\n    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\n}\n\nfunction row(label, value, mono) {\n  return '<tr><td style=\"padding:8px 0;color:#6b7280;font-size:14px;width:140px;vertical-align:top;\">' + label + '</td>' +\n    '<td style=\"padding:8px 0;color:#111827;font-size:14px;' +\n    (mono ? 'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;' : '') + '\">' + value + '</td></tr>';\n}\n\nconst kredensial = provisioned\n  ? '<div style=\"margin:24px 0;padding:20px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;\">' +\n      '<p style=\"margin:0 0 12px;font-weight:700;color:#065f46;font-size:16px;\">\\u2728 Akun Workshop lo sudah aktif</p>' +\n      '<table style=\"width:100%;border-collapse:collapse;\">' +\n        row('Login', '<a href=\"https://learn.xindelabs.web.id/learn/login\" style=\"color:#047857;\">https://learn.xindelabs.web.id/learn/login</a>', true) +\n        row('Email', esc(prov.email || email), true) +\n        row('Password', esc(prov.lms_password), true) +\n      '</table>' +\n      '<p style=\"margin:14px 0 0;color:#065f46;font-size:13px;\">Masuk pakai email + password di atas. Jangan share password ini ke siapa pun.</p>' +\n    '</div>'\n  : '<div style=\"margin:24px 0;padding:20px;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;\">' +\n      '<p style=\"margin:0 0 8px;font-weight:700;color:#991b1b;font-size:16px;\">Pembayaran diterima, akun sedang disiapkan</p>' +\n      '<p style=\"margin:0;color:#7f1d1d;font-size:14px;\">Sistem kami gagal membuat akses otomatis. Balas email ini supaya admin bisa mengaktifkan akun lo secara manual.</p>' +\n    '</div>';\n\nconst html =\n  '<div style=\"font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111827;\">' +\n  '<h1 style=\"font-size:20px;margin:0 0 4px;\">Pembayaran diterima</h1>' +\n  '<p style=\"margin:0 0 20px;color:#6b7280;font-size:14px;\">Terima kasih' + (nama ? ', ' + esc(nama) : '') + '.</p>' +\n  '<table style=\"width:100%;border-collapse:collapse;\">' +\n    row('Produk', 'Kelas XindeLabs \\u2014 ' + tierLabel) +\n    row('Dibayar', rupiah(parsed.amount), true) +\n    row('Referensi', esc(parsed.reference || '-'), true) +\n  '</table>' +\n  kredensial +\n  '<p style=\"margin:24px 0 6px;font-weight:600;font-size:15px;\">Join komunitas Discord</p>' +\n  '<p style=\"margin:0;font-size:14px;color:#4b5563;\">Diskusi, sharing prompt, dan sesi use-case bareng member lain: <a href=\"' + DISCORD_URL + '\" style=\"color:#047857;\">' + DISCORD_URL + '</a></p>' +\n  '<p style=\"margin:28px 0 0;color:#9ca3af;font-size:12px;\">Email ini dikirim otomatis. Balas email ini kalau ada kendala.</p>' +\n'</div>';\n\nreturn {\n  json: {\n    from: RESEND_FROM,\n    to: [email],\n    subject: provisioned ? 'Akses Kelas XindeLabs lo sudah aktif' : 'Pembayaran diterima \\u2014 akses sedang disiapkan',\n    html: html,\n    lms_password: provisioned ? prov.lms_password : '',\n    needs_manual: !provisioned\n  }\n};"
+   },
+   "id": "33b229a6-bdee-4784-854e-8d70996ecfe7",
+   "name": "Code: Siapkan Data untuk Auto Email",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    944,
+    80
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://api.resend.com/emails",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Content-Type",
+       "value": "application/json"
+      },
+      {
+       "name": "Authorization",
+       "value": "=Bearer {{ $env.RESEND_API_KEY }}"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ from: $json.from, to: $json.to, subject: $json.subject, html: $json.html }) }}",
+    "options": {
+     "timeout": 20000
+    }
+   },
+   "id": "e7f3ded1-e623-4c1b-92f9-a52b79199dff",
+   "name": "HTTP: Kirim Email (Resend)",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1184,
+    272
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Log callback yang bukan PAID (debug)\nconst payment = $input.first().json;\nreturn {\n  json: {\n    log: 'CALLBACK BUKAN PAID',\n    status: payment.status,\n    reference: payment.reference,\n    amount: payment.amount\n  }\n};"
+   },
+   "id": "754f8eb3-1ced-4f75-adef-2d3cedaec69a",
+   "name": "Code: Log Non-Paid",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    944,
+    512
+   ]
+  },
+  {
+   "parameters": {},
+   "id": "94fd5350-c7fe-4485-9a92-94ae36292d60",
+   "name": "Manual Trigger",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    64,
+    384
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// ===== DISCORD: data-driven role assignment =====\n// Class/workshop role comes from Supabase classes.discord_role_id.\n// Inner Circle is the all-access upgrade role.\nconst DISCORD_TOKEN = $env.DISCORD_BOT_TOKEN;\nconst GUILD_ID = '1260441398449143948';\nconst INNER_CIRCLE_ROLE = '1538779341368860673';\nconst AI_AGENT_CIRCLE_ROLE = '1260443455558254602';\nconst LEGACY_ROLES = {\n  yearly: AI_AGENT_CIRCLE_ROLE,\n  regular: AI_AGENT_CIRCLE_ROLE,\n  'early-bird': AI_AGENT_CIRCLE_ROLE,\n  lifetime: INNER_CIRCLE_ROLE,\n};\nconst SUPABASE_URL = String($env.SUPABASE_URL || 'https://qxzvmnbhplgmspdxdbmg.supabase.co').replace(/\\/+$/, '');\n\nconst prep = $('Code: Siapkan Data LMS').first().json;\nconst discordId = String(prep.discordId || '').trim();\nconst productText = [prep.productName, prep.productSlug, prep.classSlug, prep.notes].filter(Boolean).join(' ').toLowerCase();\nconst isInnerCircle = /inner[\\s_-]*circle|all[\\s_-]*access/.test(productText);\n\n// `this` is only bound to the n8n helpers at the top level of the node body,\n// so bind once and reuse it inside the helper functions below.\nconst httpJson = this.helpers.httpRequest.bind(this.helpers);\nasync function supabase(path) {\n  return await httpJson({\n    method: 'GET',\n    url: SUPABASE_URL + path,\n    headers: {\n      apikey: $env.SUPABASE_SERVICE_ROLE_KEY,\n      Authorization: 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY,\n    },\n    json: true,\n    timeout: 10000,\n  });\n}\n\nlet classMatch = null;\ntry {\n  const classes = await supabase('/rest/v1/classes?select=id,slug,title,discord_role_id&is_published=eq.true&order=sort_order');\n  const classId = String(prep.classId || '').trim();\n  const classSlug = String(prep.classSlug || prep.productSlug || '').trim().toLowerCase();\n  classMatch = (Array.isArray(classes) ? classes : []).find((c) =>\n    (classId && String(c.id) === classId) ||\n    (classSlug && String(c.slug || '').toLowerCase() === classSlug)\n  ) || null;\n  if (!classMatch) {\n    const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\n    classMatch = (Array.isArray(classes) ? classes : []).find((c) => {\n      const slug = norm(c.slug);\n      const title = norm(c.title);\n      const hay = norm(productText);\n      return (slug && hay.includes(slug)) || (title && hay.includes(title));\n    }) || null;\n  }\n  // Mayar payloads carry the Mayar product id, not our class slug: resolve the\n  // purchased class through the order row created at checkout.\n  if (!classMatch) {\n    const ref = String(prep.reference || '').trim();\n    if (ref) {\n      const ord = await supabase('/rest/v1/orders?select=class_id,product&mayar_transaction_id=eq.' + encodeURIComponent(ref) + '&limit=1');\n      const classId2 = ord && ord[0] ? String(ord[0].class_id || '').trim() : '';\n      if (classId2) {\n        const cls2 = await supabase('/rest/v1/classes?select=id,slug,title,discord_role_id&id=eq.' + encodeURIComponent(classId2) + '&limit=1');\n        classMatch = (cls2 && cls2[0]) || null;\n      }\n    }\n  }\n} catch (e) {\n  console.log('[discord] class role lookup failed:', e.message || e);\n}\n\nconst configuredRole = classMatch && String(classMatch.discord_role_id || '').trim();\nconst roleId = isInnerCircle\n  ? INNER_CIRCLE_ROLE\n  : (/^\\d{17,20}$/.test(configuredRole || '') ? configuredRole : (LEGACY_ROLES[String(prep.tier || 'yearly').toLowerCase()] || LEGACY_ROLES.yearly));\nconst roleSource = isInnerCircle ? 'inner-circle' : (configuredRole ? 'class.discord_role_id' : 'legacy-tier-fallback');\nconst out = {\n  ok: false,\n  discordId,\n  roleId,\n  roleSource,\n  classSlug: classMatch?.slug || String(prep.classSlug || ''),\n  classTitle: classMatch?.title || '',\n  step: '',\n  error: '',\n};\n\nif (!DISCORD_TOKEN) {\n  out.step = 'skip'; out.error = 'DISCORD_BOT_TOKEN belum diset';\n  return { json: out };\n}\nif (!discordId || !/^\\d{17,20}$/.test(discordId)) {\n  out.step = 'skip'; out.error = 'discord_id tidak valid/kosong: ' + JSON.stringify(discordId);\n  return { json: out };\n}\n\nconst base = 'https://discord.com/api/v10';\nconst auth = { Authorization: 'Bot ' + DISCORD_TOKEN, 'Content-Type': 'application/json' };\nout.step = 'lookup';\nconst mem = await this.helpers.httpRequest({\n  method: 'GET',\n  url: `${base}/guilds/${GUILD_ID}/members/${discordId}`,\n  headers: auth,\n  json: true,\n  timeout: 10000,\n}).catch((e) => { out.error = 'lookup gagal: ' + (e.message || e); return null; });\n\nif (!mem) {\n  out.step = 'lookup-fail'; out.error = 'User belum join server (invite link via email). Discord ID: ' + discordId;\n  return { json: out };\n}\n\nout.step = 'assign-role';\nconst r = await this.helpers.httpRequest({\n  method: 'PUT',\n  url: `${base}/guilds/${GUILD_ID}/members/${discordId}/roles/${roleId}`,\n  headers: auth,\n  timeout: 10000,\n  returnFullResponse: true,\n}).catch((e) => { out.error = 'assign role gagal: ' + (e.message || e); return null; });\n\nif (!r || (r.statusCode && r.statusCode >= 400)) {\n  out.step = 'assign-fail';\n  out.error = 'assign role HTTP ' + (r ? r.statusCode : 'null');\n  return { json: out };\n}\n\nout.ok = true;\nout.step = 'done';\nreturn { json: out };\n"
+   },
+   "id": "a63da288-9122-438e-9749-af6a297671fd",
+   "name": "Code: Discord Assign Role",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    304,
+    48
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// SHA-256 murni JS: n8n Code sandbox TIDAK punya crypto global dan require('crypto') diblokir.\nconst K = [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298];\nfunction sha256hex(input) {\n  let H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];\n  const bytes = Array.from(new TextEncoder().encode(String(input)));\n  const bitLen = bytes.length * 8;\n  bytes.push(0x80);\n  while (bytes.length % 64 !== 56) bytes.push(0);\n  const hi = Math.floor(bitLen / 4294967296), lo = bitLen >>> 0;\n  bytes.push((hi>>>24)&255,(hi>>>16)&255,(hi>>>8)&255,hi&255,(lo>>>24)&255,(lo>>>16)&255,(lo>>>8)&255,lo&255);\n  const rotr = (x,n) => ((x>>>n) | (x<<(32-n))) >>> 0;\n  for (let i=0;i<bytes.length;i+=64) {\n    const w = new Array(64).fill(0);\n    for (let j=0;j<16;j++) w[j] = (bytes[i+j*4]<<24) | (bytes[i+j*4+1]<<16) | (bytes[i+j*4+2]<<8) | bytes[i+j*4+3];\n    for (let j=16;j<64;j++) {\n      const s0 = (rotr(w[j-15],7) ^ rotr(w[j-15],18) ^ (w[j-15]>>>3)) >>> 0;\n      const s1 = (rotr(w[j-2],17) ^ rotr(w[j-2],19) ^ (w[j-2]>>>10)) >>> 0;\n      w[j] = (w[j-16] + s0 + w[j-7] + s1) >>> 0;\n    }\n    let a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];\n    for (let j=0;j<64;j++) {\n      const S1 = (rotr(e,6) ^ rotr(e,11) ^ rotr(e,25)) >>> 0;\n      const ch = ((e & f) ^ (~e & g)) >>> 0;\n      const t1 = (h + S1 + ch + K[j] + w[j]) >>> 0;\n      const S0 = (rotr(a,2) ^ rotr(a,13) ^ rotr(a,22)) >>> 0;\n      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;\n      const t2 = (S0 + maj) >>> 0;\n      h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;\n    }\n    H = [(H[0]+a)>>>0,(H[1]+b)>>>0,(H[2]+c)>>>0,(H[3]+d)>>>0,(H[4]+e)>>>0,(H[5]+f)>>>0,(H[6]+g)>>>0,(H[7]+h)>>>0];\n  }\n  return H.map(x => x.toString(16).padStart(8,'0')).join('');\n}\n\nconst p = $input.first().json;\nconst email = String(p.customerEmail || '').trim().toLowerCase();\nconst phone = String(p.customerMobile || '').replace(/[^0-9]/g, '');\nif (!email && !phone) throw new Error('CAPI: customer email/phone missing');\nconst user_data = {};\nif (email) user_data.em = sha256hex(email);\nif (phone) user_data.ph = sha256hex(phone);\n// Mayar selalu mengirim pixelFbp/pixelFbc null; cookie Meta dititipkan di extraData\n// oleh /api/checkout supaya event Purchase bisa dimatch ke klik iklan.\nconst fbp = p.pixelFbp || (p.extraData && p.extraData.fbp) || '';\nconst fbc = p.pixelFbc || (p.extraData && p.extraData.fbc) || '';\nif (fbp) user_data.fbp = fbp;\nif (fbc) user_data.fbc = fbc;\nconst orderId = String(p.eventId || p.reference || '').trim();\nreturn { json: { url: 'https://graph.facebook.com/v23.0/921699146613715/events', payload: { data: [{\n  event_name: 'Purchase', event_time: Math.floor(Date.now() / 1000), event_id: orderId,\n  action_source: 'website', event_source_url: 'https://xindelabs.web.id/p/workshop-hermes-24',\n  user_data, custom_data: { value: Number(p.amount || 0), currency: 'IDR', content_name: p.productName || 'Workshop', order_id: orderId }\n}] } } };\n"
+   },
+   "id": "73f7dd09-c8da-4bf4-b432-2c3b1e74220f",
+   "name": "Code: Siapkan Data CAPI",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    944,
+    288
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ $json.url }}",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "httpHeaderAuth",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.payload) }}",
+    "options": {
+     "timeout": 30000
+    }
+   },
+   "id": "5978f83c-58c5-4d4d-92d7-093fb2003346",
+   "name": "HTTP: Kirim CAPI Purchase",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1168,
+    528
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "KPDsBFxVNEkz8Wwm",
+     "name": "Header Auth account"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "Webhook: Mayar Callback": {
+   "main": [
+    [
+     {
+      "node": "Code: Parse Mayar Callback",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Parse Mayar Callback": {
+   "main": [
+    [
+     {
+      "node": "IF: Pembayaran Sukses?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "IF: Pembayaran Sukses?": {
+   "main": [
+    [
+     {
+      "node": "Code: Siapkan Data LMS",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Code: Siapkan Data CAPI",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Code: Log Non-Paid",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Siapkan Data LMS": {
+   "main": [
+    [
+     {
+      "node": "HTTP: Provision LMS Access",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "HTTP: Provision LMS Access": {
+   "main": [
+    [
+     {
+      "node": "Code: Siapkan Data untuk Auto Email",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Siapkan Data untuk Auto Email": {
+   "main": [
+    [
+     {
+      "node": "HTTP: Kirim Email (Resend)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "HTTP: Kirim Email (Resend)": {
+   "main": [
+    [
+     {
+      "node": "HTTP: Finalisasi Lead Paid",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "HTTP: Finalisasi Lead Paid": {
+   "main": [
+    [
+     {
+      "node": "Code: Discord Assign Role",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Siapkan Data CAPI": {
+   "main": [
+    [
+     {
+      "node": "HTTP: Kirim CAPI Purchase",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "binaryMode": "separate",
+  "availableInMCP": false,
+  "timeSavedMode": "fixed",
+  "callerPolicy": "workflowsFromSameOwner"
+ },
+ "staticData": null,
+ "nodeGroups": [],
+ "pinData": {},
+ "activeVersion": {
+  "updatedAt": "2026-12-02T10:45:28.799Z",
+  "createdAt": "2026-12-02T10:45:28.799Z",
+  "versionId": "5caecb3d-a9ad-47d9-8eba-de099ef24b72",
+  "workflowId": "0vAs6OcMtBAJX6ml",
+  "nodes": [
+   {
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "mayar-callback",
+     "options": {}
+    },
+    "id": "1ab96bf2-b56f-4e25-b48f-869d731837c5",
+    "name": "Webhook: Mayar Callback",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2,
+    "position": [
+     304,
+     384
+    ],
+    "webhookId": "mayar-callback-workshop"
+   },
+   {
+    "parameters": {
+     "jsCode": "// ===== CALLBACK MAYAR — hardened (Lentera) =====\n// Token wajib, event payment.received + status PAID, anti-duplikat transaksi.\nconst raw = $input.first().json;\nconst body = raw.body && typeof raw.body === 'object' ? raw.body : raw;\nconst headers = raw.headers || {};\n\n// --- 1. Verifikasi token callback Mayar (wajib, fail-closed) ---\nconst expectedToken = $env.MAYAR_CALLBACK_TOKEN;\nconst gotToken = headers['x-callback-token'] || headers['X-Callback-Token'] || headers['x-callback-token'.toLowerCase()] || '';\nif (!expectedToken) throw new Error('Callback: MAYAR_CALLBACK_TOKEN belum diset di n8n env');\nif (String(gotToken) !== String(expectedToken)) throw new Error('Callback Mayar ditolak: token tidak valid');\n\n// --- 2. Parse payload ---\nconst event = String(body.event || '');\nconst data = body.data || {};\nconst s = data.status;\nconst statusPaid = s === true || s === 'true' || s === 'PAID' || s === 'paid' || s === 'SUCCESS' || s === 'success';\nconst txPaid = data.transactionStatus === 'paid' || data.transactionStatus === 'PAID';\nconst reference = String(data.transactionId || data.id || body.id || '').trim();\nconst email = String(data.customerEmail || '').trim().toLowerCase();\n\n// --- 3. Hanya event payment.received + PAID yang onboarding ---\nconst isPaid = event === 'payment.received' && (statusPaid || txPaid);\nif (isPaid && (!reference || !email)) {\n  throw new Error('Callback payment.received tidak lengkap: reference & email wajib');\n}\n\n// --- 4. Cek duplikat transaksi (lihat leads.notes) ---\nlet duplicate = false;\nif (isPaid) {\n  const rows = await this.helpers.httpRequest({\n    method: 'GET',\n    url: 'https://qxzvmnbhplgmspdxdbmg.supabase.co/rest/v1/leads?select=email,notes&email=eq.' + encodeURIComponent(email) + '&order=created_at.desc&limit=1',\n    headers: { apikey: $env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY },\n    json: true, timeout: 10000\n  });\n  const lead = Array.isArray(rows) && rows.length ? rows[0] : null;\n  const refs = String(lead && lead.notes || '').match(/payment_ref:([^\\s]+)/g) || [];\n  duplicate = refs.some((e) => e.slice('payment_ref:'.length) === reference);\n}\n\nreturn {\n  json: {\n    valid: true, event, isPaid: isPaid && !duplicate, duplicate, reference,\n    amount: Number(data.amount || 0),\n    customerName: data.customerName || '',\n    customerEmail: email,\n    customerMobile: data.customerMobile || '',\n    productId: data.productId || '',\n    productName: data.productName || '',\n    classId: data.classId || data.class_id || '',\n    classSlug: data.classSlug || data.class_slug || data.productSlug || data.product_slug || '',\n    productSlug: data.productSlug || data.product_slug || '',\n    pixelFbp: data.pixelFbp || '', pixelFbc: data.pixelFbc || '',\n    eventId: reference,\n    extraData: data.extraData || {},\n    raw: JSON.stringify(raw).slice(0, 2000)\n  }\n};"
+    },
+    "id": "9807863d-5ff6-47dd-bc9f-4f990238ca26",
+    "name": "Code: Parse Mayar Callback",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     496,
+     384
+    ]
+   },
+   {
+    "parameters": {
+     "conditions": {
+      "options": {
+       "caseSensitive": true,
+       "leftValue": "",
+       "typeValidation": "strict",
+       "version": 1
+      },
+      "conditions": [
+       {
+        "leftValue": "={{ $json.isPaid }}",
+        "rightValue": true,
+        "operator": {
+         "type": "boolean",
+         "operation": "true"
+        }
+       }
+      ],
+      "combinator": "and"
+     },
+     "options": {}
+    },
+    "id": "fc631980-5a31-4ee3-892f-b88a8f1cbace",
+    "name": "IF: Pembayaran Sukses?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 2,
+    "position": [
+     704,
+     384
+    ]
+   },
+   {
+    "parameters": {
+     "jsCode": "// Ambil discord_id lead + pastikan tier lifetime dari productId\nconst TIER_BY_PRODUCT_ID = {\n  'd8927ccd-4323-4500-b4f3-2f0e4f82acd1': 'yearly',\n  '56284414-f48b-47b9-af79-74d2b0f4b2dd': 'lifetime',\n  'cd838d9a-d47b-412a-93bd-b794f671c7e0': 'early-bird',\n  '6aa86b90-ced1-4607-91b4-c773f19154c1': 'regular',\n  'ed110ea7-d8ef-4b22-9d06-ce0447986293': 'early-bird',\n  '11cf4e1f-798a-4158-ab98-36c97a308ac2': 'regular'\n};\nconst p = $input.first().json;\nconst email = String(p.customerEmail || '').trim().toLowerCase();\n\nlet discordId = '';\nlet leadNotes = '';\nif (email) {\n  const rows = await this.helpers.httpRequest({\n    method: 'GET',\n    url: 'https://qxzvmnbhplgmspdxdbmg.supabase.co/rest/v1/leads?select=discord_id&email=eq.' + encodeURIComponent(email) + '&order=created_at.desc&limit=1',\n    headers: { apikey: $env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY },\n    json: true, timeout: 10000\n  });\n  const lead = Array.isArray(rows) && rows.length ? rows[0] : null;\n  discordId = String(lead && lead.discord_id || '').trim();\n  leadNotes = String(lead && lead.notes || '').trim();\n}\n\n// tier dari productId dulu; fallback deteksi nama produk lifetime\nlet tier = 'yearly';\nconst noteTier = String(leadNotes).match(/tier:(early-bird|regular|yearly|lifetime)/i);\nif (noteTier) tier = noteTier[1].toLowerCase();\nelse tier = TIER_BY_PRODUCT_ID[String(p.productId || '').toLowerCase()] || tier;\nif (!noteTier) {\n  const txt = [p.productName || '', p.raw || ''].join(' ').toLowerCase();\n  if (/life[\\s-]?time|lifetime/.test(txt)) tier = 'lifetime';\n}\n\nreturn {\n  json: {\n    email: email,\n    name: p.customerName || '',\n    mobile: p.customerMobile || '',\n    tier, discordId, notes: leadNotes,\n    classId: p.classId || p.class_id || '',\n    classSlug: p.classSlug || p.class_slug || '',\n    productSlug: p.productSlug || p.product_slug || '',\n    productName: p.productName || '',\n    amount: p.amount || 0,\n    reference: p.reference || '',\n    tierSource: TIER_BY_PRODUCT_ID[String(p.productId || '').toLowerCase()] ? 'productId' : 'productName'\n  }\n};"
+    },
+    "id": "f28e7069-1304-46ca-9d05-9978e88fdac1",
+    "name": "Code: Siapkan Data LMS",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     64,
+     224
+    ]
+   },
+   {
+    "parameters": {
+     "method": "PATCH",
+     "url": "= {{ 'https://qxzvmnbhplgmspdxdbmg.supabase.co/rest/v1/leads?email=eq.' + encodeURIComponent(String($('Code: Siapkan Data LMS').first().json.email || '').trim().toLowerCase()) }}",
+     "sendHeaders": true,
+     "headerParameters": {
+      "parameters": [
+       {
+        "name": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "name": "apikey",
+        "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+       },
+       {
+        "name": "Authorization",
+        "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+       },
+       {
+        "name": "Prefer",
+        "value": "return=minimal, resolution=ignore-duplicates"
+       }
+      ]
+     },
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "= {{ JSON.stringify({ status: 'paid', notes: (($('Code: Siapkan Data LMS').first().json.notes || '') + ' payment_ref:' + $('Code: Parse Mayar Callback').first().json.reference).trim() }) }}",
+     "options": {
+      "timeout": 10000
+     }
+    },
+    "id": "5b7e67a4-743f-4b54-87dc-7846403470c7",
+    "name": "HTTP: Finalisasi Lead Paid",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     16,
+     48
+    ]
+   },
+   {
+    "parameters": {
+     "method": "POST",
+     "url": "https://xindelabs.web.id/api/provision-lms",
+     "authentication": "predefinedCredentialType",
+     "nodeCredentialType": "httpHeaderAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ email: $json.email, name: $json.name, mobile: $json.mobile, tier: $json.tier }) }}",
+     "options": {
+      "timeout": 15000
+     }
+    },
+    "id": "3be69b4c-1070-4d62-9c2b-eb199c304a31",
+    "name": "HTTP: Provision LMS Access",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     528,
+     192
+    ],
+    "credentials": {
+     "httpHeaderAuth": {
+      "id": "XBkZJ2YtOiD9tNKn",
+      "name": "Provision LMS Secret"
+     }
+    }
+   },
+   {
+    "parameters": {
+     "jsCode": "// \\u2728 EMAIL AKSES \\u2014 dikirim via Resend setelah /api/provision-lms mengembalikan kredensial.\n// Token node ini berisi respons API, BUKAN payload Mayar \\u2014 jadi nama/email harus\n// diambil dari node Parse, password dari respons provisioning.\nconst parsed = $('Code: Parse Mayar Callback').first().json;\nconst prep = $('Code: Siapkan Data LMS').first().json;\nconst prov = $input.first().json || {};\n\nconst RESEND_FROM = $env.RESEND_FROM || 'XindeLabs <no-reply@xindelabs.web.id>';\nconst LMS_URL = String($env.NEXT_PUBLIC_LMS_URL || 'https://xindelabs-workshop.vercel.app').replace(/\\/+$/, '');\nconst DISCORD_URL = $env.DISCORD_INVITE_URL || 'https://discord.gg/JXZWZZRsre';\n\nconst provisioned = prov.ok === true && !!prov.lms_password;\nif (!provisioned) throw new Error('Provisioning LMS gagal: kredensial tidak tersedia');\nconst nama = String(parsed.customerName || '').trim();\nconst email = String(parsed.customerEmail || prov.email || '').trim().toLowerCase();\nconst TIER_LABELS = { lifetime: 'Life-Time', yearly: 'Tahunan', 'early-bird': 'Early Bird', regular: 'Reguler' };\nconst tierLabel = TIER_LABELS[prep.tier] || 'Reguler';\nconst rupiah = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');\n\nfunction esc(s) {\n  return String(s == null ? '' : s)\n    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\n}\n\nfunction row(label, value, mono) {\n  return '<tr><td style=\"padding:8px 0;color:#6b7280;font-size:14px;width:140px;vertical-align:top;\">' + label + '</td>' +\n    '<td style=\"padding:8px 0;color:#111827;font-size:14px;' +\n    (mono ? 'font-family:ui-monospace,SFMono-Regular,Menlo,monospace;' : '') + '\">' + value + '</td></tr>';\n}\n\nconst kredensial = provisioned\n  ? '<div style=\"margin:24px 0;padding:20px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;\">' +\n      '<p style=\"margin:0 0 12px;font-weight:700;color:#065f46;font-size:16px;\">\\u2728 Akun Workshop lo sudah aktif</p>' +\n      '<table style=\"width:100%;border-collapse:collapse;\">' +\n        row('Login', '<a href=\"https://learn.xindelabs.web.id/learn/login\" style=\"color:#047857;\">https://learn.xindelabs.web.id/learn/login</a>', true) +\n        row('Email', esc(prov.email || email), true) +\n        row('Password', esc(prov.lms_password), true) +\n      '</table>' +\n      '<p style=\"margin:14px 0 0;color:#065f46;font-size:13px;\">Masuk pakai email + password di atas. Jangan share password ini ke siapa pun.</p>' +\n    '</div>'\n  : '<div style=\"margin:24px 0;padding:20px;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;\">' +\n      '<p style=\"margin:0 0 8px;font-weight:700;color:#991b1b;font-size:16px;\">Pembayaran diterima, akun sedang disiapkan</p>' +\n      '<p style=\"margin:0;color:#7f1d1d;font-size:14px;\">Sistem kami gagal membuat akses otomatis. Balas email ini supaya admin bisa mengaktifkan akun lo secara manual.</p>' +\n    '</div>';\n\nconst html =\n  '<div style=\"font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111827;\">' +\n  '<h1 style=\"font-size:20px;margin:0 0 4px;\">Pembayaran diterima</h1>' +\n  '<p style=\"margin:0 0 20px;color:#6b7280;font-size:14px;\">Terima kasih' + (nama ? ', ' + esc(nama) : '') + '.</p>' +\n  '<table style=\"width:100%;border-collapse:collapse;\">' +\n    row('Produk', 'Kelas XindeLabs \\u2014 ' + tierLabel) +\n    row('Dibayar', rupiah(parsed.amount), true) +\n    row('Referensi', esc(parsed.reference || '-'), true) +\n  '</table>' +\n  kredensial +\n  '<p style=\"margin:24px 0 6px;font-weight:600;font-size:15px;\">Join komunitas Discord</p>' +\n  '<p style=\"margin:0;font-size:14px;color:#4b5563;\">Diskusi, sharing prompt, dan sesi use-case bareng member lain: <a href=\"' + DISCORD_URL + '\" style=\"color:#047857;\">' + DISCORD_URL + '</a></p>' +\n  '<p style=\"margin:28px 0 0;color:#9ca3af;font-size:12px;\">Email ini dikirim otomatis. Balas email ini kalau ada kendala.</p>' +\n'</div>';\n\nreturn {\n  json: {\n    from: RESEND_FROM,\n    to: [email],\n    subject: provisioned ? 'Akses Kelas XindeLabs lo sudah aktif' : 'Pembayaran diterima \\u2014 akses sedang disiapkan',\n    html: html,\n    lms_password: provisioned ? prov.lms_password : '',\n    needs_manual: !provisioned\n  }\n};"
+    },
+    "id": "33b229a6-bdee-4784-854e-8d70996ecfe7",
+    "name": "Code: Siapkan Data untuk Auto Email",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     944,
+     80
+    ]
+   },
+   {
+    "parameters": {
+     "method": "POST",
+     "url": "https://api.resend.com/emails",
+     "sendHeaders": true,
+     "headerParameters": {
+      "parameters": [
+       {
+        "name": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "name": "Authorization",
+        "value": "=Bearer {{ $env.RESEND_API_KEY }}"
+       }
+      ]
+     },
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ from: $json.from, to: $json.to, subject: $json.subject, html: $json.html }) }}",
+     "options": {
+      "timeout": 20000
+     }
+    },
+    "id": "e7f3ded1-e623-4c1b-92f9-a52b79199dff",
+    "name": "HTTP: Kirim Email (Resend)",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1184,
+     272
+    ]
+   },
+   {
+    "parameters": {
+     "jsCode": "// Log callback yang bukan PAID (debug)\nconst payment = $input.first().json;\nreturn {\n  json: {\n    log: 'CALLBACK BUKAN PAID',\n    status: payment.status,\n    reference: payment.reference,\n    amount: payment.amount\n  }\n};"
+    },
+    "id": "754f8eb3-1ced-4f75-adef-2d3cedaec69a",
+    "name": "Code: Log Non-Paid",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     944,
+     512
+    ]
+   },
+   {
+    "parameters": {},
+    "id": "94fd5350-c7fe-4485-9a92-94ae36292d60",
+    "name": "Manual Trigger",
+    "type": "n8n-nodes-base.manualTrigger",
+    "typeVersion": 1,
+    "position": [
+     64,
+     384
+    ]
+   },
+   {
+    "parameters": {
+     "jsCode": "// ===== DISCORD: data-driven role assignment =====\n// Class/workshop role comes from Supabase classes.discord_role_id.\n// Inner Circle is the all-access upgrade role.\nconst DISCORD_TOKEN = $env.DISCORD_BOT_TOKEN;\nconst GUILD_ID = '1260441398449143948';\nconst INNER_CIRCLE_ROLE = '1538779341368860673';\nconst AI_AGENT_CIRCLE_ROLE = '1260443455558254602';\nconst LEGACY_ROLES = {\n  yearly: AI_AGENT_CIRCLE_ROLE,\n  regular: AI_AGENT_CIRCLE_ROLE,\n  'early-bird': AI_AGENT_CIRCLE_ROLE,\n  lifetime: INNER_CIRCLE_ROLE,\n};\nconst SUPABASE_URL = String($env.SUPABASE_URL || 'https://qxzvmnbhplgmspdxdbmg.supabase.co').replace(/\\/+$/, '');\n\nconst prep = $('Code: Siapkan Data LMS').first().json;\nconst discordId = String(prep.discordId || '').trim();\nconst productText = [prep.productName, prep.productSlug, prep.classSlug, prep.notes].filter(Boolean).join(' ').toLowerCase();\nconst isInnerCircle = /inner[\\s_-]*circle|all[\\s_-]*access/.test(productText);\n\n// `this` is only bound to the n8n helpers at the top level of the node body,\n// so bind once and reuse it inside the helper functions below.\nconst httpJson = this.helpers.httpRequest.bind(this.helpers);\nasync function supabase(path) {\n  return await httpJson({\n    method: 'GET',\n    url: SUPABASE_URL + path,\n    headers: {\n      apikey: $env.SUPABASE_SERVICE_ROLE_KEY,\n      Authorization: 'Bearer ' + $env.SUPABASE_SERVICE_ROLE_KEY,\n    },\n    json: true,\n    timeout: 10000,\n  });\n}\n\nlet classMatch = null;\ntry {\n  const classes = await supabase('/rest/v1/classes?select=id,slug,title,discord_role_id&is_published=eq.true&order=sort_order');\n  const classId = String(prep.classId || '').trim();\n  const classSlug = String(prep.classSlug || prep.productSlug || '').trim().toLowerCase();\n  classMatch = (Array.isArray(classes) ? classes : []).find((c) =>\n    (classId && String(c.id) === classId) ||\n    (classSlug && String(c.slug || '').toLowerCase() === classSlug)\n  ) || null;\n  if (!classMatch) {\n    const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\n    classMatch = (Array.isArray(classes) ? classes : []).find((c) => {\n      const slug = norm(c.slug);\n      const title = norm(c.title);\n      const hay = norm(productText);\n      return (slug && hay.includes(slug)) || (title && hay.includes(title));\n    }) || null;\n  }\n  // Mayar payloads carry the Mayar product id, not our class slug: resolve the\n  // purchased class through the order row created at checkout.\n  if (!classMatch) {\n    const ref = String(prep.reference || '').trim();\n    if (ref) {\n      const ord = await supabase('/rest/v1/orders?select=class_id,product&mayar_transaction_id=eq.' + encodeURIComponent(ref) + '&limit=1');\n      const classId2 = ord && ord[0] ? String(ord[0].class_id || '').trim() : '';\n      if (classId2) {\n        const cls2 = await supabase('/rest/v1/classes?select=id,slug,title,discord_role_id&id=eq.' + encodeURIComponent(classId2) + '&limit=1');\n        classMatch = (cls2 && cls2[0]) || null;\n      }\n    }\n  }\n} catch (e) {\n  console.log('[discord] class role lookup failed:', e.message || e);\n}\n\nconst configuredRole = classMatch && String(classMatch.discord_role_id || '').trim();\nconst roleId = isInnerCircle\n  ? INNER_CIRCLE_ROLE\n  : (/^\\d{17,20}$/.test(configuredRole || '') ? configuredRole : (LEGACY_ROLES[String(prep.tier || 'yearly').toLowerCase()] || LEGACY_ROLES.yearly));\nconst roleSource = isInnerCircle ? 'inner-circle' : (configuredRole ? 'class.discord_role_id' : 'legacy-tier-fallback');\nconst out = {\n  ok: false,\n  discordId,\n  roleId,\n  roleSource,\n  classSlug: classMatch?.slug || String(prep.classSlug || ''),\n  classTitle: classMatch?.title || '',\n  step: '',\n  error: '',\n};\n\nif (!DISCORD_TOKEN) {\n  out.step = 'skip'; out.error = 'DISCORD_BOT_TOKEN belum diset';\n  return { json: out };\n}\nif (!discordId || !/^\\d{17,20}$/.test(discordId)) {\n  out.step = 'skip'; out.error = 'discord_id tidak valid/kosong: ' + JSON.stringify(discordId);\n  return { json: out };\n}\n\nconst base = 'https://discord.com/api/v10';\nconst auth = { Authorization: 'Bot ' + DISCORD_TOKEN, 'Content-Type': 'application/json' };\nout.step = 'lookup';\nconst mem = await this.helpers.httpRequest({\n  method: 'GET',\n  url: `${base}/guilds/${GUILD_ID}/members/${discordId}`,\n  headers: auth,\n  json: true,\n  timeout: 10000,\n}).catch((e) => { out.error = 'lookup gagal: ' + (e.message || e); return null; });\n\nif (!mem) {\n  out.step = 'lookup-fail'; out.error = 'User belum join server (invite link via email). Discord ID: ' + discordId;\n  return { json: out };\n}\n\nout.step = 'assign-role';\nconst r = await this.helpers.httpRequest({\n  method: 'PUT',\n  url: `${base}/guilds/${GUILD_ID}/members/${discordId}/roles/${roleId}`,\n  headers: auth,\n  timeout: 10000,\n  returnFullResponse: true,\n}).catch((e) => { out.error = 'assign role gagal: ' + (e.message || e); return null; });\n\nif (!r || (r.statusCode && r.statusCode >= 400)) {\n  out.step = 'assign-fail';\n  out.error = 'assign role HTTP ' + (r ? r.statusCode : 'null');\n  return { json: out };\n}\n\nout.ok = true;\nout.step = 'done';\nreturn { json: out };\n"
+    },
+    "id": "a63da288-9122-438e-9749-af6a297671fd",
+    "name": "Code: Discord Assign Role",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     304,
+     48
+    ]
+   },
+   {
+    "parameters": {
+     "jsCode": "// SHA-256 murni JS: n8n Code sandbox TIDAK punya crypto global dan require('crypto') diblokir.\nconst K = [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298];\nfunction sha256hex(input) {\n  let H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];\n  const bytes = Array.from(new TextEncoder().encode(String(input)));\n  const bitLen = bytes.length * 8;\n  bytes.push(0x80);\n  while (bytes.length % 64 !== 56) bytes.push(0);\n  const hi = Math.floor(bitLen / 4294967296), lo = bitLen >>> 0;\n  bytes.push((hi>>>24)&255,(hi>>>16)&255,(hi>>>8)&255,hi&255,(lo>>>24)&255,(lo>>>16)&255,(lo>>>8)&255,lo&255);\n  const rotr = (x,n) => ((x>>>n) | (x<<(32-n))) >>> 0;\n  for (let i=0;i<bytes.length;i+=64) {\n    const w = new Array(64).fill(0);\n    for (let j=0;j<16;j++) w[j] = (bytes[i+j*4]<<24) | (bytes[i+j*4+1]<<16) | (bytes[i+j*4+2]<<8) | bytes[i+j*4+3];\n    for (let j=16;j<64;j++) {\n      const s0 = (rotr(w[j-15],7) ^ rotr(w[j-15],18) ^ (w[j-15]>>>3)) >>> 0;\n      const s1 = (rotr(w[j-2],17) ^ rotr(w[j-2],19) ^ (w[j-2]>>>10)) >>> 0;\n      w[j] = (w[j-16] + s0 + w[j-7] + s1) >>> 0;\n    }\n    let a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];\n    for (let j=0;j<64;j++) {\n      const S1 = (rotr(e,6) ^ rotr(e,11) ^ rotr(e,25)) >>> 0;\n      const ch = ((e & f) ^ (~e & g)) >>> 0;\n      const t1 = (h + S1 + ch + K[j] + w[j]) >>> 0;\n      const S0 = (rotr(a,2) ^ rotr(a,13) ^ rotr(a,22)) >>> 0;\n      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;\n      const t2 = (S0 + maj) >>> 0;\n      h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;\n    }\n    H = [(H[0]+a)>>>0,(H[1]+b)>>>0,(H[2]+c)>>>0,(H[3]+d)>>>0,(H[4]+e)>>>0,(H[5]+f)>>>0,(H[6]+g)>>>0,(H[7]+h)>>>0];\n  }\n  return H.map(x => x.toString(16).padStart(8,'0')).join('');\n}\n\nconst p = $input.first().json;\nconst email = String(p.customerEmail || '').trim().toLowerCase();\nconst phone = String(p.customerMobile || '').replace(/[^0-9]/g, '');\nif (!email && !phone) throw new Error('CAPI: customer email/phone missing');\nconst user_data = {};\nif (email) user_data.em = sha256hex(email);\nif (phone) user_data.ph = sha256hex(phone);\n// Mayar selalu mengirim pixelFbp/pixelFbc null; cookie Meta dititipkan di extraData\n// oleh /api/checkout supaya event Purchase bisa dimatch ke klik iklan.\nconst fbp = p.pixelFbp || (p.extraData && p.extraData.fbp) || '';\nconst fbc = p.pixelFbc || (p.extraData && p.extraData.fbc) || '';\nif (fbp) user_data.fbp = fbp;\nif (fbc) user_data.fbc = fbc;\nconst orderId = String(p.eventId || p.reference || '').trim();\nreturn { json: { url: 'https://graph.facebook.com/v23.0/921699146613715/events', payload: { data: [{\n  event_name: 'Purchase', event_time: Math.floor(Date.now() / 1000), event_id: orderId,\n  action_source: 'website', event_source_url: 'https://xindelabs.web.id/p/workshop-hermes-24',\n  user_data, custom_data: { value: Number(p.amount || 0), currency: 'IDR', content_name: p.productName || 'Workshop', order_id: orderId }\n}] } } };\n"
+    },
+    "id": "73f7dd09-c8da-4bf4-b432-2c3b1e74220f",
+    "name": "Code: Siapkan Data CAPI",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     944,
+     288
+    ]
+   },
+   {
+    "parameters": {
+     "method": "POST",
+     "url": "={{ $json.url }}",
+     "authentication": "predefinedCredentialType",
+     "nodeCredentialType": "httpHeaderAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify($json.payload) }}",
+     "options": {
+      "timeout": 30000
+     }
+    },
+    "id": "5978f83c-58c5-4d4d-92d7-093fb2003346",
+    "name": "HTTP: Kirim CAPI Purchase",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1168,
+     528
+    ],
+    "credentials": {
+     "httpHeaderAuth": {
+      "id": "KPDsBFxVNEkz8Wwm",
+      "name": "Header Auth account"
+     }
+    }
+   }
   ],
   "connections": {
-    "Webhook: Mayar Callback": {
-      "main": [
-        [
-          {
-            "node": "Code: Parse Mayar Callback",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Code: Parse Mayar Callback": {
-      "main": [
-        [
-          {
-            "node": "IF: Pembayaran Sukses?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "IF: Pembayaran Sukses?": {
-      "main": [
-        [
-          {
-            "node": "Code: Siapkan Data LMS",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Code: Log Non-Paid",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Code: Siapkan Data LMS": {
-      "main": [
-        [
-          {
-            "node": "HTTP: Provision LMS Access",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "HTTP: Provision LMS Access": {
-      "main": [
-        [
-          {
-            "node": "Code: Siapkan Data untuk Auto Email",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Code: Siapkan Data untuk Auto Email": {
-      "main": [
-        [
-          {
-            "node": "HTTP: Kirim Email (Resend)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "HTTP: Kirim Email (Resend)": {
-      "main": [
-        [
-          {
-            "node": "HTTP: Finalisasi Lead Paid",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "HTTP: Finalisasi Lead Paid": {
-      "main": [
-        [
-          {
-            "node": "Code: Discord Assign Role",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    }
+   "Webhook: Mayar Callback": {
+    "main": [
+     [
+      {
+       "node": "Code: Parse Mayar Callback",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Code: Parse Mayar Callback": {
+    "main": [
+     [
+      {
+       "node": "IF: Pembayaran Sukses?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "IF: Pembayaran Sukses?": {
+    "main": [
+     [
+      {
+       "node": "Code: Siapkan Data LMS",
+       "type": "main",
+       "index": 0
+      },
+      {
+       "node": "Code: Siapkan Data CAPI",
+       "type": "main",
+       "index": 0
+      }
+     ],
+     [
+      {
+       "node": "Code: Log Non-Paid",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Code: Siapkan Data LMS": {
+    "main": [
+     [
+      {
+       "node": "HTTP: Provision LMS Access",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "HTTP: Provision LMS Access": {
+    "main": [
+     [
+      {
+       "node": "Code: Siapkan Data untuk Auto Email",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Code: Siapkan Data untuk Auto Email": {
+    "main": [
+     [
+      {
+       "node": "HTTP: Kirim Email (Resend)",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "HTTP: Kirim Email (Resend)": {
+    "main": [
+     [
+      {
+       "node": "HTTP: Finalisasi Lead Paid",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "HTTP: Finalisasi Lead Paid": {
+    "main": [
+     [
+      {
+       "node": "Code: Discord Assign Role",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Code: Siapkan Data CAPI": {
+    "main": [
+     [
+      {
+       "node": "HTTP: Kirim CAPI Purchase",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
   },
-  "settings": {
-    "executionOrder": "v1"
-  },
-  "active": false,
-  "meta": {
-    "instanceId": "xindelabs"
-  },
-  "tags": []
+  "nodeGroups": [],
+  "authors": "Evant vant",
+  "name": null,
+  "description": null,
+  "autosaved": false,
+  "workflowPublishHistory": [
+   {
+    "createdAt": "2026-12-02T10:45:28.965Z",
+    "id": 66,
+    "workflowId": "0vAs6OcMtBAJX6ml",
+    "versionId": "5caecb3d-a9ad-47d9-8eba-de099ef24b72",
+    "event": "activated",
+    "userId": "2bdb5001-3f13-4291-b130-02d2018ac5c3"
+   },
+   {
+    "createdAt": "2026-12-02T10:45:28.908Z",
+    "id": 65,
+    "workflowId": "0vAs6OcMtBAJX6ml",
+    "versionId": "5caecb3d-a9ad-47d9-8eba-de099ef24b72",
+    "event": "deactivated",
+    "userId": "2bdb5001-3f13-4291-b130-02d2018ac5c3"
+   }
+  ]
+ }
 }
