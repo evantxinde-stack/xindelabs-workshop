@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import { admin } from "@/lib/supabase/server";
 import { nextPaidUntil, type PaymentOption } from "@/lib/billing";
 
-export const LMS_URL =
-  process.env.NEXT_PUBLIC_LMS_URL ?? "https://xindelabs-workshop.vercel.app";
+export const LMS_URL = `${(
+  process.env.NEXT_PUBLIC_LMS_URL ?? "https://learn.xindelabs.web.id"
+).replace(/\/+$/, "")}/learn/login`;
 
 export const WORKSHOP_PRODUCT = "build-your-own-personalized-agent";
 

@@ -46,7 +46,7 @@ async function buildVars(
     fast_track_url: `${app}/fast-track?lead=${lead.id}`,
     group_url: process.env.NEXT_PUBLIC_GROUP_URL || "mailto:admin@example.com",
     checkout_url: `${app}/vip-coaching?lead=${lead.id}`,
-    lms_url: process.env.NEXT_PUBLIC_LMS_URL ?? "https://xindelabs-workshop.vercel.app",
+    lms_url: `${(process.env.NEXT_PUBLIC_LMS_URL ?? "https://learn.xindelabs.web.id").replace(/\/+$/, "")}/learn/login`,
     lms_email: lead.email,
     lms_password: "",
     paid_until: "",
