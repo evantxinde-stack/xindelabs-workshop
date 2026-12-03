@@ -214,6 +214,9 @@ function RenderBlock({
   checkout,
   openFaq,
   setOpenFaq,
+  allProducts = [],
+  memberDefaults,
+  isActiveMember = false,
 }: {
   block: SalesBlock;
   config: any;
@@ -222,6 +225,9 @@ function RenderBlock({
   checkout: string;
   openFaq: string | null;
   setOpenFaq: (v: string | null) => void;
+  allProducts?: any[];
+  memberDefaults?: { name?: string; email?: string; whatsapp?: string };
+  isActiveMember?: boolean;
 }) {
   if (block.hidden) return null;
   const d = block.data || {};
@@ -486,6 +492,90 @@ function RenderBlock({
         </section>
       );
 
+    case "checkout": {
+      const target =
+        (d.product_class_id
+          ? allProducts.find((c) => c.id === d.product_class_id)
+          : null) || product;
+      const options: string[] = target?.payment_options?.length
+        ? target.payment_options
+        : ["lifetime"];
+      const activeOption = options.includes("annual") ? "annual" : "lifetime";
+      const standardPrice = target ? classPrice(target, activeOption as any) : 0;
+      const usingMemberPrice = Boolean(
+        isActiveMember && Number(target?.member_cross_sell_price) > 0,
+      );
+      const priceIdr = usingMemberPrice
+        ? Number(target.member_cross_sell_price)
+        : standardPrice;
+      const bump = d.show_bump !== false ? target?._bump : undefined;
+      const trustBadges = Array.isArray(d.trust_badges)
+        ? d.trust_badges.filter(Boolean)
+        : [];
+
+      return (
+        <section id="checkout" className={`${rule} py-16 md:py-20`}>
+          <div className="mx-auto max-w-lg px-6">
+            <div className="rounded-3xl border border-[#00ff88]/30 bg-[#0B1F16] p-6 shadow-2xl sm:p-8">
+              <div className="flex items-center justify-between gap-2">
+                {d.eyebrow ? <p className={tag}>{d.eyebrow}</p> : <span />}
+                {usingMemberPrice ? (
+                  <span className="rounded-full border border-[#00ff88]/45 bg-[#00ff88]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#00ff88]">
+                    Harga Member
+                  </span>
+                ) : null}
+              </div>
+
+              <h2 className="mt-3 text-2xl font-bold text-white sm:text-3xl">
+                {d.heading || "Selesaikan Pembayaran"}
+              </h2>
+
+              {target ? (
+                <div className="mt-4 flex items-baseline justify-between gap-3 border-b border-white/10 pb-4">
+                  <span className="text-sm text-white/75">{target.title}</span>
+                  <div className="text-right">
+                    <span className="font-mono text-lg font-bold text-[#00ff88]">
+                      {priceIdr === 0 ? "Gratis" : `Rp${Number(priceIdr || 0).toLocaleString("id-ID")}`}
+                    </span>
+                    {usingMemberPrice && standardPrice > priceIdr ? (
+                      <p className="font-mono text-[11px] text-white/40 line-through">
+                        Rp{standardPrice.toLocaleString("id-ID")}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
+              {d.subtitle ? (
+                <p className="mt-4 text-sm text-white/55">{d.subtitle}</p>
+              ) : null}
+
+              {d.show_countdown !== false ? <Countdown config={config} /> : null}
+
+              <div className="mt-5">
+                <CheckoutForm
+                  product={target?.slug || config.slug}
+                  defaults={memberDefaults}
+                  priceIdr={priceIdr}
+                  classId={target?.id}
+                  discordRoleId={target?.discord_role_id}
+                  paymentOptions={options}
+                  bump={bump}
+                  ui={{
+                    showDiscord: d.show_discord !== false,
+                    showVoucher: d.show_voucher !== false,
+                    payButtonLabel: d.pay_button_label || "Lanjutkan ke Pembayaran",
+                    trustBadges,
+                    guaranteeNote: d.guarantee_note || "",
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    }
+
     case "html": {
       const html = String(d.html || "").trim();
       if (!html) return null;
@@ -504,14 +594,26 @@ export function SalesPageClient({
   config,
   product,
   lessons,
+  allProducts = [],
+  memberDefaults,
+  isActiveMember = false,
 }: {
   config: any;
   product: any;
   lessons: any[];
+  allProducts?: any[];
+  memberDefaults?: { name?: string; email?: string; whatsapp?: string };
+  isActiveMember?: boolean;
 }) {
   const [faq, setFaq] = useState<number | null>(null);
   const [openBlockFaq, setOpenBlockFaq] = useState<string | null>(null);
-  const checkout = `https://xindelabs.web.id/checkout/${product?.slug || config.slug}`;
+  const builderBlocksForHref = getBlocksFromConfig(config);
+  const hasEmbeddedCheckout = Boolean(
+    builderBlocksForHref?.some((b) => !b.hidden && b.type === "checkout"),
+  );
+  const checkout = hasEmbeddedCheckout
+    ? "#checkout"
+    : `https://xindelabs.web.id/checkout/${product?.slug || config.slug}`;
   const cta = config.cta_label || "Daftar sekarang";
   const pagePixelId = String(config?.sales_notification_config?.meta_pixel_id || "").replace(/\D/g, "");
 
@@ -609,6 +711,9 @@ export function SalesPageClient({
             checkout={checkout}
             openFaq={openBlockFaq}
             setOpenFaq={setOpenBlockFaq}
+            allProducts={allProducts}
+            memberDefaults={memberDefaults}
+            isActiveMember={isActiveMember}
           />
         ))}
 

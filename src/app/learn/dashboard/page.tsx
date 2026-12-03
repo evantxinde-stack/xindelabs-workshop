@@ -158,9 +158,14 @@ export default async function Dashboard({ searchParams }: Props) {
     (initialComments[c.post_id] ||= []).push(c);
   }
 
+  const metaMap = parseJsonValue(metaSettingRes?.data?.value) as Record<string, unknown>;
   const billingState = billingAccess(member);
   const active = allClasses.filter((x) => ownedIds.includes(x.id));
-  const locked = allClasses.filter((x) => !ownedIds.includes(x.id));
+  const locked = allClasses.filter(
+    (x) =>
+      !ownedIds.includes(x.id) &&
+      !normalizeProductMeta(metaMap[x.id] ?? metaMap[x.slug], x.product_type).hide_from_catalog,
+  );
   const renewal = renewalWindow(member?.paid_until);
 
   const activeWithProgress = active.map((cls) => {
@@ -191,7 +196,6 @@ export default async function Dashboard({ searchParams }: Props) {
     }
   }
 
-  const metaMap = parseJsonValue(metaSettingRes?.data?.value) as Record<string, unknown>;
   const ownedProductCircles: CircleSlug[] = active.map(
     (c) => normalizeProductMeta(metaMap[c.id] ?? metaMap[c.slug], c.product_type).community_circle,
   );

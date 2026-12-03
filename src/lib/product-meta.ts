@@ -41,6 +41,7 @@ export type ProductMeta = {
   category: string; // bebas / custom: "Kelas", "E-Book", "Template", "Toolkit", dll.
   fulfillment: FulfillmentType;
   community_circle: CircleSlug;
+  hide_from_catalog: boolean;
   delivery_links: ProductDownloadLink[];
   highlights: string[];
   cta_label: string;
@@ -147,6 +148,7 @@ export function normalizeProductMeta(raw: unknown, dbType?: string | null): Prod
     category,
     fulfillment,
     community_circle,
+    hide_from_catalog: Boolean(src.hide_from_catalog),
     delivery_links,
     highlights,
     cta_label: typeof src.cta_label === "string" ? src.cta_label.trim() : "",

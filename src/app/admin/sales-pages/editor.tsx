@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { SalesPageClient } from "@/app/p/[slug]/sales-page-client";
 import {
   BLOCK_CATALOG,
+  checkoutPagePresetBlocks,
   createBlock,
   extractYoutubeId,
   legacyConfigToBlocks,
@@ -134,9 +135,11 @@ function Field({
 function BlockInspector({
   block,
   onChange,
+  classes = [],
 }: {
   block: SalesBlock;
   onChange: (nextData: Record<string, any>) => void;
+  classes?: any[];
 }) {
   const d = block.data || {};
   const setD = (patch: Record<string, any>) => onChange({ ...d, ...patch });
@@ -754,6 +757,129 @@ function BlockInspector({
         </div>
       );
 
+    case "checkout": {
+      const trustBadgesText = Array.isArray(d.trust_badges) ? d.trust_badges.join("\n") : "";
+      return (
+        <div className="space-y-3">
+          <Field
+            label="Produk yang Di-checkout"
+            hint="Biarkan kosong untuk memakai produk utama halaman ini, atau pilih produk/paket upsell (termasuk Unlisted)."
+          >
+            <select
+              className="input-dark w-full"
+              value={d.product_class_id || ""}
+              onChange={(e) => setD({ product_class_id: e.target.value })}
+            >
+              <option value="">— Pakai Produk Utama Halaman Ini —</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                  {c._unlisted ? " [Unlisted]" : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <Field label="Eyebrow / Label Kecil">
+              <input
+                className="input-dark w-full"
+                value={d.eyebrow || ""}
+                onChange={(e) => setD({ eyebrow: e.target.value })}
+                placeholder="// checkout langsung"
+              />
+            </Field>
+            <Field label="Label Tombol Bayar">
+              <input
+                className="input-dark w-full"
+                value={d.pay_button_label || ""}
+                onChange={(e) => setD({ pay_button_label: e.target.value })}
+                placeholder="Lanjutkan ke Pembayaran"
+              />
+            </Field>
+          </div>
+
+          <Field label="Judul Checkout">
+            <input
+              className="input-dark w-full"
+              value={d.heading || ""}
+              onChange={(e) => setD({ heading: e.target.value })}
+              placeholder="Selesaikan Pembayaran"
+            />
+          </Field>
+
+          <Field label="Subjudul Checkout">
+            <textarea
+              rows={2}
+              className="input-dark w-full"
+              value={d.subtitle || ""}
+              onChange={(e) => setD({ subtitle: e.target.value })}
+              placeholder="Isi data dengan benar — akses terbuka otomatis setelah pembayaran masuk."
+            />
+          </Field>
+
+          <div className="grid gap-2 rounded-xl border border-white/10 bg-black/25 p-3 sm:grid-cols-2">
+            <label className="flex items-center gap-2 text-xs text-white/75">
+              <input
+                type="checkbox"
+                checked={d.show_voucher !== false}
+                onChange={(e) => setD({ show_voucher: e.target.checked })}
+              />
+              Tampilkan Voucher + Apply
+            </label>
+            <label className="flex items-center gap-2 text-xs text-white/75">
+              <input
+                type="checkbox"
+                checked={d.show_discord !== false}
+                onChange={(e) => setD({ show_discord: e.target.checked })}
+              />
+              Tampilkan Discord User ID
+            </label>
+            <label className="flex items-center gap-2 text-xs text-white/75">
+              <input
+                type="checkbox"
+                checked={d.show_bump !== false}
+                onChange={(e) => setD({ show_bump: e.target.checked })}
+              />
+              Tampilkan Order Bump
+            </label>
+            <label className="flex items-center gap-2 text-xs text-white/75">
+              <input
+                type="checkbox"
+                checked={d.show_countdown !== false}
+                onChange={(e) => setD({ show_countdown: e.target.checked })}
+              />
+              Tampilkan Countdown
+            </label>
+          </div>
+
+          <Field label="Trust Badges (1 baris per poin)">
+            <textarea
+              rows={3}
+              className="input-dark w-full text-xs"
+              value={trustBadgesText}
+              onChange={(e) =>
+                setD({
+                  trust_badges: e.target.value
+                    .split("\n")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                })
+              }
+            />
+          </Field>
+
+          <Field label="Catatan Garansi / Bantuan">
+            <input
+              className="input-dark w-full"
+              value={d.guarantee_note || ""}
+              onChange={(e) => setD({ guarantee_note: e.target.value })}
+            />
+          </Field>
+        </div>
+      );
+    }
+
     case "html":
       return (
         <div className="space-y-3">
@@ -916,6 +1042,26 @@ export default function SalesPageEditor({
     setDragIndex(null);
     setDragPaletteType(null);
     setDropTargetIndex(null);
+  }
+
+  function startNewCheckoutPage() {
+    const targetClassId =
+      productFilter !== "all" && productFilter !== "unassigned"
+        ? productFilter
+        : classes[0]?.id || "";
+    const prod = classes.find((c) => c.id === targetClassId);
+    const count = rows.filter((r) => r.class_id === targetClassId).length;
+    const next = blankPage(targetClassId, prod?.title || "");
+    next.blocks = checkoutPagePresetBlocks(prod?.title || "");
+    next.slug = prod?.slug ? `${prod.slug}-checkout-${count + 1}` : `checkout-${count + 1}`;
+    setForm(next);
+    const checkoutBlk = next.blocks.find((b) => b.type === "checkout");
+    setExpandedId(checkoutBlk?.id ?? next.blocks[0]?.id ?? null);
+    setLeftTab("blocks");
+    setStatus({
+      type: "ok",
+      text: "Template Checkout Page siap! Pilih produk/upsell lalu klik Simpan.",
+    });
   }
 
   function startNewVariant() {
@@ -1085,6 +1231,13 @@ export default function SalesPageEditor({
             </select>
             <button type="button" onClick={startNewVariant} className="btn-outline">
               + Buat Varian LP Baru
+            </button>
+            <button
+              type="button"
+              onClick={startNewCheckoutPage}
+              className="rounded-lg border border-[#00ff88]/45 bg-[#00ff88]/10 px-3 py-1.5 text-xs font-semibold text-[#00ff88] transition hover:bg-[#00ff88] hover:text-[#050A07]"
+            >
+              + Buat Checkout Page
             </button>
             <button type="button" onClick={duplicateVariant} className="btn-outline">
               Duplikat Varian
@@ -1578,6 +1731,7 @@ export default function SalesPageEditor({
                         <div className="border-t border-white/10 p-3.5">
                           <BlockInspector
                             block={block}
+                            classes={classes}
                             onChange={(nextData) => updateBlockData(block.id, nextData)}
                           />
                         </div>
@@ -1653,6 +1807,7 @@ export default function SalesPageEditor({
                   config={previewConfig}
                   product={selectedProduct}
                   lessons={lessons[form.class_id] || []}
+                  allProducts={classes}
                 />
               </div>
             </div>

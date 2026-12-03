@@ -9,6 +9,7 @@ export type SalesBlockType =
   | "curriculum"
   | "testimonials"
   | "pricing"
+  | "checkout"
   | "faq"
   | "cta"
   | "html";
@@ -36,6 +37,7 @@ export const BLOCK_CATALOG: {
   { type: "curriculum", label: "Kurikulum", icon: "☰", desc: "Otomatis tampilkan modul produk" },
   { type: "testimonials", label: "Testimoni", icon: "“", desc: "Review & kutipan member" },
   { type: "pricing", label: "Pricing Box", icon: "Rp", desc: "Harga produk, countdown & checkout" },
+  { type: "checkout", label: "Checkout Form", icon: "💳", desc: "Form checkout Mayar langsung di halaman (custom produk & UI)" },
   { type: "faq", label: "FAQ", icon: "?", desc: "Pertanyaan & jawaban accordion" },
   { type: "cta", label: "CTA Penutup", icon: "→", desc: "Ajakan beli di bagian bawah" },
   { type: "html", label: "Embed HTML", icon: "</>", desc: "Kode HTML / widget custom bebas" },
@@ -178,6 +180,27 @@ export function createBlock(type: SalesBlockType): SalesBlock {
           cta_href: "",
         },
       };
+    case "checkout":
+      return {
+        id,
+        type,
+        data: {
+          eyebrow: "// checkout langsung",
+          heading: "Selesaikan Pembayaran",
+          subtitle: "Isi data dengan benar — akses terbuka otomatis setelah pembayaran masuk.",
+          product_class_id: "",
+          pay_button_label: "Lanjutkan ke Pembayaran",
+          show_discord: true,
+          show_voucher: true,
+          show_bump: true,
+          show_countdown: true,
+          trust_badges: [
+            "Pembayaran aman via Mayar (QRIS, VA, E-Wallet)",
+            "Akses terbuka otomatis setelah pembayaran masuk",
+          ],
+          guarantee_note: "Butuh bantuan? Hubungi admin via WhatsApp.",
+        },
+      };
     case "html":
       return {
         id,
@@ -188,6 +211,25 @@ export function createBlock(type: SalesBlockType): SalesBlock {
         },
       };
   }
+}
+
+export function checkoutPagePresetBlocks(productTitle?: string): SalesBlock[] {
+  const hero = createBlock("hero");
+  hero.data.badge = "// penawaran khusus upsell";
+  hero.data.headline = productTitle
+    ? `Upgrade ke ${productTitle}`
+    : "Penawaran Khusus Khusus Peserta";
+  hero.data.subheadline =
+    "Lengkapi sistem kamu dengan paket ini — akses langsung terbuka otomatis setelah pembayaran.";
+  hero.data.cta_label = "Langsung ke Checkout ↓";
+  hero.data.align = "center";
+
+  const benefits = createBlock("benefits");
+  benefits.data.eyebrow = "Yang langsung kamu dapatkan";
+
+  const checkout = createBlock("checkout");
+  const faq = createBlock("faq");
+  return [hero, benefits, checkout, faq];
 }
 
 export function extractYoutubeId(raw: unknown): string {

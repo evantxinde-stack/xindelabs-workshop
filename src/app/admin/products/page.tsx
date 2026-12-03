@@ -54,6 +54,7 @@ type FormState = {
   category: string;
   fulfillment: FulfillmentType;
   community_circle: CircleSlug;
+  hide_from_catalog: boolean;
   delivery_links: ProductDownloadLink[];
   highlights: string[];
   cta_label: string;
@@ -108,6 +109,7 @@ function blankForm(): FormState {
     category: "Kelas Online",
     fulfillment: "lms",
     community_circle: "ai-agent-circle",
+    hide_from_catalog: false,
     delivery_links: [],
     highlights: [],
     cta_label: "",
@@ -150,6 +152,7 @@ function rowToForm(row: ClassRow, mode: BillingMode): FormState {
     category: meta.category,
     fulfillment: meta.fulfillment,
     community_circle: meta.community_circle,
+    hide_from_catalog: meta.hide_from_catalog,
     delivery_links: meta.delivery_links,
     highlights: meta.highlights,
     cta_label: meta.cta_label,
@@ -192,6 +195,7 @@ function buildPayload(form: FormState, mode: BillingMode) {
       category: form.category.trim() || "Produk Digital",
       fulfillment: form.fulfillment,
       community_circle: form.community_circle,
+      hide_from_catalog: form.hide_from_catalog,
       delivery_links: form.delivery_links
         .map((l) => ({ label: l.label.trim() || "Download / Buka Akses", url: l.url.trim() }))
         .filter((l) => l.url.length > 0),
@@ -557,15 +561,22 @@ export default function AdminProductsPage() {
                       <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-[#00ff88]">
                         {meta.category}
                       </span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] uppercase ${
-                          row.is_published
-                            ? "border-[#00ff88]/30 bg-[#00ff88]/10 text-[#00ff88]"
-                            : "border-white/15 text-white/40"
-                        }`}
-                      >
-                        {row.is_published ? "tayang" : "draft"}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {meta.hide_from_catalog ? (
+                          <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 font-mono text-[10px] uppercase text-amber-300">
+                            unlisted
+                          </span>
+                        ) : null}
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] uppercase ${
+                            row.is_published
+                              ? "border-[#00ff88]/30 bg-[#00ff88]/10 text-[#00ff88]"
+                              : "border-white/15 text-white/40"
+                          }`}
+                        >
+                          {row.is_published ? "tayang" : "draft"}
+                        </span>
+                      </div>
                     </div>
 
                     <h3 className="mt-2.5 text-base font-bold text-white">{row.title}</h3>
@@ -1154,14 +1165,30 @@ export default function AdminProductsPage() {
                 )}
               </div>
 
-              <label className="flex items-center gap-2 pt-1 text-sm text-white/75">
-                <input
-                  type="checkbox"
-                  checked={form.is_published}
-                  onChange={(e) => set("is_published", e.target.checked)}
-                />
-                Publikasikan (tampil di katalog &amp; bisa dibeli)
-              </label>
+              <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/25 p-3.5">
+                <label className="flex items-center gap-2 text-sm text-white/80">
+                  <input
+                    type="checkbox"
+                    checked={form.is_published}
+                    onChange={(e) => set("is_published", e.target.checked)}
+                  />
+                  Publikasikan (aktif &amp; bisa dibeli via Checkout / Sales Page)
+                </label>
+                <label className="flex items-start gap-2 text-sm text-white/80">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={form.hide_from_catalog}
+                    onChange={(e) => set("hide_from_catalog", e.target.checked)}
+                  />
+                  <span>
+                    <strong className="text-amber-300">Sembunyikan dari Katalog (Unlisted / Khusus Upsell)</strong>
+                    <span className="mt-0.5 block text-[11px] text-white/45">
+                      Tidak tampil di katalog publik (/learn, /learn/kelas) maupun daftar kelas terkunci Member Area, tetapi tetap bisa dibeli lewat link /checkout/{form.slug || "slug"} atau Checkout Page khusus.
+                    </span>
+                  </span>
+                </label>
+              </div>
             </form>
 
             {/* Modal Sticky Footer */}
