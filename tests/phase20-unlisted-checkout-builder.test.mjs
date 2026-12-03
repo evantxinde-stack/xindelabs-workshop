@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { normalizeProductMeta } from "../src/lib/product-meta.ts";
+import { collectIncludedClassIds, normalizeProductMeta } from "../src/lib/product-meta.ts";
 import {
   BLOCK_CATALOG,
   checkoutPagePresetBlocks,
@@ -59,4 +59,20 @@ test("Sales Page builder editor and public renderer wire Checkout Form block", (
   );
   assert.match(clientSrc, /case "checkout":/);
   assert.match(clientSrc, /<CheckoutForm/);
+});
+
+test("Group Coaching / bundle included_class_ids unlocks selected courses for package buyers", () => {
+  const meta = normalizeProductMeta(
+    { included_class_ids: ["cls-ai-agent", "cls-n8n", "cls-ai-agent"] },
+    "vip",
+  );
+  assert.deepEqual(meta.included_class_ids, ["cls-ai-agent", "cls-n8n"]);
+
+  const unlocked = collectIncludedClassIds(
+    [{ id: "pkg-coaching", slug: "group-coaching-1", product_type: "vip" }],
+    { "pkg-coaching": { included_class_ids: ["cls-ai-agent", "cls-n8n"] } },
+  );
+  assert.equal(unlocked.has("cls-ai-agent"), true);
+  assert.equal(unlocked.has("cls-n8n"), true);
+  assert.equal(unlocked.has("cls-other"), false);
 });

@@ -2,6 +2,8 @@ import { admin } from "@/lib/supabase/server";
 import { provisionLmsAccess } from "@/lib/lms";
 import { isRenewal } from "@/lib/billing";
 import { dispatchDueEmails } from "@/lib/email";
+import { parseJsonValue } from "@/lib/content";
+import { normalizeProductMeta } from "@/lib/product-meta";
 import { after } from "next/server";
 
 const SEQUENCE_BY_PRODUCT: Record<string, string> = {
@@ -31,10 +33,33 @@ async function provisionForOrder(order: { product: string; tier?: string | null;
     const { data: bumpCls } = await admin.from("classes").select("slug").eq("id", order.bump_class_id).maybeSingle();
     bumpProduct = bumpCls?.slug ?? null;
   }
+
+  // Also include any bonus/bundled classes configured in product_catalog_meta.included_class_ids
+  const includedSlugs: string[] = [];
+  if (order.class_id || product) {
+    const { data: metaSetting } = await admin
+      .from("settings")
+      .select("value")
+      .eq("key", "product_catalog_meta")
+      .maybeSingle();
+    const metaMap = (parseJsonValue(metaSetting?.value) || {}) as Record<string, unknown>;
+    const rawMeta = (order.class_id ? metaMap[order.class_id] : undefined) ?? metaMap[product];
+    const meta = normalizeProductMeta(rawMeta);
+    if (meta.included_class_ids.length > 0) {
+      const { data: incRows } = await admin
+        .from("classes")
+        .select("slug")
+        .in("id", meta.included_class_ids);
+      for (const r of incRows ?? []) {
+        if (r?.slug) includedSlugs.push(String(r.slug));
+      }
+    }
+  }
+
   const option = order.payment_option === "annual" ? "annual" : "lifetime";
   const resolvedTier = order.tier ?? (option === "lifetime" ? "lifetime" : "yearly");
-  for (const slug of [product, bumpProduct]) {
-    if (!slug) continue;
+  const allSlugs = Array.from(new Set([product, bumpProduct, ...includedSlugs].filter(Boolean) as string[]));
+  for (const slug of allSlugs) {
     try {
       await provisionLmsAccess({ email: lead.email, name: lead.name, tier: resolvedTier, product: slug, payment_option: option });
     } catch (e) {

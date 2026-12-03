@@ -55,6 +55,7 @@ type FormState = {
   fulfillment: FulfillmentType;
   community_circle: CircleSlug;
   hide_from_catalog: boolean;
+  included_class_ids: string[];
   delivery_links: ProductDownloadLink[];
   highlights: string[];
   cta_label: string;
@@ -110,6 +111,7 @@ function blankForm(): FormState {
     fulfillment: "lms",
     community_circle: "ai-agent-circle",
     hide_from_catalog: false,
+    included_class_ids: [],
     delivery_links: [],
     highlights: [],
     cta_label: "",
@@ -153,6 +155,7 @@ function rowToForm(row: ClassRow, mode: BillingMode): FormState {
     fulfillment: meta.fulfillment,
     community_circle: meta.community_circle,
     hide_from_catalog: meta.hide_from_catalog,
+    included_class_ids: meta.included_class_ids,
     delivery_links: meta.delivery_links,
     highlights: meta.highlights,
     cta_label: meta.cta_label,
@@ -196,6 +199,7 @@ function buildPayload(form: FormState, mode: BillingMode) {
       fulfillment: form.fulfillment,
       community_circle: form.community_circle,
       hide_from_catalog: form.hide_from_catalog,
+      included_class_ids: form.included_class_ids,
       delivery_links: form.delivery_links
         .map((l) => ({ label: l.label.trim() || "Download / Buka Akses", url: l.url.trim() }))
         .filter((l) => l.url.length > 0),
@@ -633,6 +637,11 @@ export default function AdminProductsPage() {
                       {row.bump_active ? (
                         <span className="rounded border border-[#00ff88]/30 bg-[#00ff88]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#00ff88]">
                           + Order Bump
+                        </span>
+                      ) : null}
+                      {meta.included_class_ids.length > 0 ? (
+                        <span className="rounded border border-cyan-400/35 bg-cyan-400/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                          +{meta.included_class_ids.length} kelas
                         </span>
                       ) : null}
                     </div>
@@ -1251,6 +1260,61 @@ export default function AdminProductsPage() {
                   <p className="text-[11px] text-white/45">
                     Centang untuk menampilkan kotak penawaran produk tambahan 1-klik di halaman checkout.
                   </p>
+                )}
+              </div>
+
+              {/* Akses Materi / Kelas Bonus yang Disertakan (Paket / Group Coaching) */}
+              <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/25 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white/85">
+                    Akses Materi / Kelas yang Disertakan (Opsional — untuk Paket / Group Coaching)
+                  </span>
+                  {form.included_class_ids.length > 0 ? (
+                    <span className="rounded-full border border-[#00ff88]/40 bg-[#00ff88]/15 px-2 py-0.5 font-mono text-[10px] text-[#00ff88]">
+                      {form.included_class_ids.length} kelas dipilih
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-[11px] text-white/45">
+                  Centang kelas/modul lain yang otomatis ikut terbuka untuk pembeli produk ini (misal pembeli Group Coaching otomatis dapat akses ke kelas tertentu).
+                </p>
+                {rows.filter((r) => r.id !== selected?.id).length === 0 ? (
+                  <p className="text-xs text-white/35">Belum ada kelas lain yang bisa dipilih.</p>
+                ) : (
+                  <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                    {rows
+                      .filter((r) => r.id !== selected?.id)
+                      .map((clsRow) => {
+                        const checked = form.included_class_ids.includes(clsRow.id);
+                        return (
+                          <label
+                            key={clsRow.id}
+                            className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition ${
+                              checked
+                                ? "border-[#00ff88]/45 bg-[#00ff88]/10 text-white"
+                                : "border-white/10 bg-white/[.02] text-white/65 hover:border-white/25"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 truncate">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? [...form.included_class_ids, clsRow.id]
+                                    : form.included_class_ids.filter((id) => id !== clsRow.id);
+                                  set("included_class_ids", next);
+                                }}
+                              />
+                              <span className="truncate font-medium">{clsRow.title}</span>
+                            </span>
+                            <span className="shrink-0 font-mono text-[10px] text-white/40">
+                              /{clsRow.slug}
+                            </span>
+                          </label>
+                        );
+                      })}
+                  </div>
                 )}
               </div>
 

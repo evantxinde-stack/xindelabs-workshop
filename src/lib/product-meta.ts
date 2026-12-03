@@ -45,6 +45,7 @@ export type ProductMeta = {
   fulfillment: FulfillmentType;
   community_circle: CircleSlug;
   hide_from_catalog: boolean;
+  included_class_ids: string[];
   delivery_links: ProductDownloadLink[];
   highlights: string[];
   cta_label: string;
@@ -144,11 +145,18 @@ export function normalizeProductMeta(raw: unknown, dbType?: string | null): Prod
   const rawCircle = typeof src.community_circle === "string" ? slugifyCircle(src.community_circle) : "";
   const community_circle: CircleSlug = rawCircle || defaultCircleForDbType(dbType);
 
+  const included_class_ids = Array.isArray(src.included_class_ids)
+    ? Array.from(
+        new Set(src.included_class_ids.map((x) => String(x ?? "").trim()).filter(Boolean)),
+      )
+    : [];
+
   return {
     category,
     fulfillment,
     community_circle,
     hide_from_catalog: Boolean(src.hide_from_catalog),
+    included_class_ids,
     delivery_links,
     highlights,
     cta_label: typeof src.cta_label === "string" ? src.cta_label.trim() : "",
@@ -182,4 +190,23 @@ export function normalizeProductMeta(raw: unknown, dbType?: string | null): Prod
         : [],
     },
   };
+}
+
+/**
+ * Given a set of owned classes and product_catalog_meta map, returns all
+ * extra class IDs unlocked via package/group-coaching `included_class_ids`.
+ */
+export function collectIncludedClassIds(
+  ownedClasses: { id: string; slug?: string | null; product_type?: string | null }[],
+  metaMap: Record<string, unknown>,
+): Set<string> {
+  const unlocked = new Set<string>();
+  for (const cls of ownedClasses) {
+    const raw = metaMap[cls.id] ?? (cls.slug ? metaMap[cls.slug] : undefined);
+    const meta = normalizeProductMeta(raw, cls.product_type);
+    for (const id of meta.included_class_ids) {
+      if (id && id !== cls.id) unlocked.add(id);
+    }
+  }
+  return unlocked;
 }

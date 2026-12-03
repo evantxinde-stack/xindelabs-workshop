@@ -9,7 +9,7 @@ import { doneLessonIds, progressPct } from "@/lib/learning";
 import { parseLessonContent } from "@/lib/lesson-content";
 import { mergeCommunityCircles, resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
 import { parseJsonValue } from "@/lib/content";
-import { normalizeProductMeta } from "@/lib/product-meta";
+import { collectIncludedClassIds, normalizeProductMeta } from "@/lib/product-meta";
 import {
   filterNotificationsForMember,
   normalizeNotificationPref,
@@ -107,10 +107,17 @@ export default async function Dashboard({ searchParams }: Props) {
     admin.from("settings").select("value").eq("key", "community_circles").maybeSingle(),
   ]);
 
+  const metaMap = (parseJsonValue(metaSettingRes?.data?.value) || {}) as Record<string, unknown>;
   const allClasses = (classes ?? []) as ClassRow[];
-  const ownedIds = isAdmin
-    ? allClasses.map((x) => x.id)
-    : allClasses.filter((x) => ownsClass(member, x, orders ?? [])).map((x) => x.id);
+  const directOwnedClasses = isAdmin
+    ? allClasses
+    : allClasses.filter((x) => ownsClass(member, x, orders ?? []));
+  const includedIds = isAdmin
+    ? new Set<string>()
+    : collectIncludedClassIds(directOwnedClasses, metaMap);
+  const ownedIds = Array.from(
+    new Set([...directOwnedClasses.map((x) => x.id), ...includedIds]),
+  );
   const lockedIds = allClasses.filter((x) => !ownedIds.includes(x.id)).map((x) => x.id);
 
   const [{ data: lessons }, { data: progressRows }, { data: lockedLessonRows }] = await Promise.all([
@@ -160,7 +167,6 @@ export default async function Dashboard({ searchParams }: Props) {
     (initialComments[c.post_id] ||= []).push(c);
   }
 
-  const metaMap = parseJsonValue(metaSettingRes?.data?.value) as Record<string, unknown>;
   const billingState = billingAccess(member);
   const active = allClasses.filter((x) => ownedIds.includes(x.id));
   const locked = allClasses.filter(
