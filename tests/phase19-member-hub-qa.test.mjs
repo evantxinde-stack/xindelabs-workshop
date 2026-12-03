@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   COMMUNITY_CIRCLES,
+  mergeCommunityCircles,
   resolveMemberCommunityAccess,
   canAccessCircle,
 } from "../src/lib/community.ts";
@@ -131,4 +132,46 @@ test("community RBAC: per-product Tag Level controls single-payment lifetime cou
   assert.equal(existingInner.role, "inner");
   assert.equal(existingInner.badge, "Inner Circle");
   assert.equal(existingInner.allowedCircles.length, COMMUNITY_CIRCLES.length);
+});
+
+test("community RBAC: custom product circles open for product buyer, Inner Circle (Lifetime), and VIP Circle only", () => {
+  const allCircles = mergeCommunityCircles([
+    { name: "SaaS Builder Circle", shortDesc: "Diskusi produk SaaS" },
+  ]);
+  assert.equal(allCircles.length, COMMUNITY_CIRCLES.length + 1);
+
+  // Buyer of SaaS Builder product gets Connect + SaaS Builder Circle only
+  const saasBuyer = resolveMemberCommunityAccess({
+    member: { tier: "lifetime", is_all_access: false, billing_status: "active" },
+    ownedClassSlugs: ["kelas-saas-builder"],
+    ownedProductCircles: ["saas-builder-circle"],
+    allCircles,
+  });
+  assert.equal(saasBuyer.badge, "SaaS Builder Circle");
+  assert.equal(canAccessCircle(saasBuyer, "connect-circle"), true);
+  assert.equal(canAccessCircle(saasBuyer, "saas-builder-circle"), true);
+  assert.equal(canAccessCircle(saasBuyer, "ai-agent-circle"), false);
+  assert.equal(canAccessCircle(saasBuyer, "inner-circle"), false);
+
+  // AI Agent buyer cannot access SaaS Builder Circle
+  const aiBuyer = resolveMemberCommunityAccess({
+    member: { tier: "lifetime", is_all_access: false, billing_status: "active" },
+    ownedProductCircles: ["ai-agent-circle"],
+    allCircles,
+  });
+  assert.equal(canAccessCircle(aiBuyer, "saas-builder-circle"), false);
+
+  // Inner Circle (Lifetime All-Access) gets ALL including SaaS Builder Circle
+  const inner = resolveMemberCommunityAccess({
+    member: { tier: "lifetime", is_all_access: true, billing_status: "active" },
+    allCircles,
+  });
+  assert.equal(canAccessCircle(inner, "saas-builder-circle"), true);
+
+  // VIP Circle (1-on-1 mentoring) gets ALL including SaaS Builder Circle
+  const vip = resolveMemberCommunityAccess({
+    member: { is_vip: true, billing_status: "active" },
+    allCircles,
+  });
+  assert.equal(canAccessCircle(vip, "saas-builder-circle"), true);
 });

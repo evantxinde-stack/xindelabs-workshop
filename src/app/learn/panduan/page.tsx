@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { LearnShell } from "../catalog";
+import { admin } from "@/lib/supabase/server";
+import { parseJsonValue } from "@/lib/content";
 import { getSiteConfig } from "@/lib/site-config.server";
-import { COMMUNITY_CIRCLES } from "@/lib/community";
+import { mergeCommunityCircles } from "@/lib/community";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +45,11 @@ const STEPS = [
 ];
 
 export default async function PanduanMulaiCepatPage() {
-  const site = await getSiteConfig();
+  const [site, { data: circlesSetting }] = await Promise.all([
+    getSiteConfig(),
+    admin.from("settings").select("value").eq("key", "community_circles").maybeSingle(),
+  ]);
+  const circles = mergeCommunityCircles(parseJsonValue(circlesSetting?.value));
   const waHref = `https://wa.me/${site.global.wa_admin_number.replace(/\D/g, "")}`;
   const extraResources = site.member_hub.resources.filter(
     (r) => !r.url.includes("/learn/panduan"),
@@ -122,7 +128,7 @@ export default async function PanduanMulaiCepatPage() {
           </p>
           <h2 className="mt-2 text-2xl font-bold text-white">Level Akses Komunitas</h2>
           <div className="mt-5 grid gap-4 md:grid-cols-2">
-            {COMMUNITY_CIRCLES.map((c) => (
+            {circles.map((c) => (
               <div
                 key={c.slug}
                 className="rounded-2xl border border-white/10 bg-[#0A140E] p-5"

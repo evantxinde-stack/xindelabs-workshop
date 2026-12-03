@@ -14,7 +14,7 @@ import {
   type ProductDownloadLink,
   type ProductMeta,
 } from "@/lib/product-meta";
-import { COMMUNITY_CIRCLES, type CircleSlug } from "@/lib/community";
+import { COMMUNITY_CIRCLES, type CircleDef, type CircleSlug } from "@/lib/community";
 
 type BillingMode = "single" | "subscription";
 
@@ -281,6 +281,11 @@ function Field({
 
 export default function AdminProductsPage() {
   const [rows, setRows] = useState<ClassRow[]>([]);
+  const [circles, setCircles] = useState<CircleDef[]>(COMMUNITY_CIRCLES);
+  const [addingCircle, setAddingCircle] = useState(false);
+  const [newCircleName, setNewCircleName] = useState("");
+  const [newCircleDesc, setNewCircleDesc] = useState("");
+  const [savingCircle, setSavingCircle] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -295,10 +300,46 @@ export default function AdminProductsPage() {
 
   async function load() {
     setLoading(true);
-    const r = await fetch("/api/admin/classes");
+    const [r, cr] = await Promise.all([
+      fetch("/api/admin/classes"),
+      fetch("/api/admin/circles"),
+    ]);
     const j = await r.json().catch(() => ({}));
+    const cj = await cr.json().catch(() => ({}));
     setRows(j.data ?? []);
+    if (Array.isArray(cj.data) && cj.data.length > 0) setCircles(cj.data);
     setLoading(false);
+  }
+
+  async function handleCreateCircle() {
+    const name = newCircleName.trim();
+    if (!name) return;
+    setSavingCircle(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/admin/circles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, shortDesc: newCircleDesc.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMessage({ type: "err", text: json.error || "Gagal menambah Circle baru" });
+      } else if (json.data) {
+        if (Array.isArray(json.circles)) setCircles(json.circles);
+        else setCircles((prev) => [...prev, json.data]);
+        set("community_circle", json.data.slug);
+        setNewCircleName("");
+        setNewCircleDesc("");
+        setAddingCircle(false);
+        setMessage({
+          type: "ok",
+          text: `Tag Level "${json.data.name}" ditambahkan & dipilih untuk produk ini ✓`,
+        });
+      }
+    } finally {
+      setSavingCircle(false);
+    }
   }
 
   useEffect(() => {
@@ -723,20 +764,68 @@ export default function AdminProductsPage() {
                 </Field>
                 <Field
                   label="Tag Level / Akses Community Circle"
-                  hint="Menentukan badge & ruang Community yang otomatis terbuka untuk pembeli produk ini."
+                  hint="Pembeli produk ini otomatis mendapat akses ke Circle ini (Inner Circle / Lifetime & VIP Circle otomatis bisa akses semua Circle)."
                 >
-                  <select
-                    className="input-dark w-full"
-                    value={form.community_circle}
-                    onChange={(e) => set("community_circle", e.target.value as CircleSlug)}
-                  >
-                    {COMMUNITY_CIRCLES.map((c) => (
-                      <option key={c.slug} value={c.slug}>
-                        {c.name} — {c.shortDesc}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex gap-2">
+                    <select
+                      className="input-dark flex-1"
+                      value={form.community_circle}
+                      onChange={(e) => set("community_circle", e.target.value as CircleSlug)}
+                    >
+                      {circles.map((c) => (
+                        <option key={c.slug} value={c.slug}>
+                          {c.name} — {c.shortDesc}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setAddingCircle((v) => !v)}
+                      className="shrink-0 rounded-lg border border-[#00ff88]/45 bg-[#00ff88]/10 px-3 py-2 font-mono text-[11px] font-semibold text-[#00ff88] transition hover:bg-[#00ff88] hover:text-[#050A07]"
+                    >
+                      {addingCircle ? "Tutup" : "+ Circle Baru"}
+                    </button>
+                  </div>
                 </Field>
+
+                {addingCircle ? (
+                  <div className="space-y-2.5 rounded-xl border border-[#00ff88]/30 bg-[#0B1F16] p-3.5">
+                    <p className="font-mono text-[10px] uppercase tracking-wider text-[#00ff88]">
+                      // tambah tag level / community circle baru
+                    </p>
+                    <input
+                      type="text"
+                      value={newCircleName}
+                      onChange={(e) => setNewCircleName(e.target.value)}
+                      placeholder="Nama Circle (mis. SaaS Builder Circle, n8n Circle)"
+                      className="input-dark w-full text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newCircleDesc}
+                      onChange={(e) => setNewCircleDesc(e.target.value)}
+                      placeholder="Deskripsi singkat ruang diskusi (opsional)"
+                      className="input-dark w-full text-xs"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAddingCircle(false)}
+                        className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-white/60 hover:text-white"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingCircle || !newCircleName.trim()}
+                        onClick={handleCreateCircle}
+                        className="rounded-lg bg-[#00ff88] px-3.5 py-1.5 text-xs font-bold text-[#050A07] hover:bg-[#5cffb3] disabled:opacity-50"
+                      >
+                        {savingCircle ? "Menyimpan..." : "Simpan & Pilih Circle"}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
               {/* 2. Identitas Produk */}

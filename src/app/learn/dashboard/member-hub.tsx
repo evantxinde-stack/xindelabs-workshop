@@ -9,6 +9,7 @@ import {
   COMMUNITY_CIRCLES,
   badgeStyle,
   canAccessCircle,
+  type CircleDef,
   type CircleSlug,
   type ResolvedMemberAccess,
 } from "@/lib/community";
@@ -56,6 +57,7 @@ type Props = {
   memberProduct: string;
   isAdmin: boolean;
   access: ResolvedMemberAccess;
+  circles?: CircleDef[];
   billingState: string;
   renewal: { state: string; daysLeft?: number | null };
   vip: { month_label: string; total_slots: number; remaining_slots: number } | null;
@@ -106,6 +108,7 @@ export default function MemberHub({
   memberProduct,
   isAdmin,
   access,
+  circles = COMMUNITY_CIRCLES,
   billingState,
   renewal,
   vip,
@@ -155,7 +158,7 @@ export default function MemberHub({
   const [submittingComment, setSubmittingComment] = useState<string | null>(null);
 
   const selectedCircleDef =
-    COMMUNITY_CIRCLES.find((c) => c.slug === activeCircle) ?? COMMUNITY_CIRCLES[0];
+    circles.find((c) => c.slug === activeCircle) ?? circles[0] ?? COMMUNITY_CIRCLES[0];
   const circleUnlocked = canAccessCircle(access, activeCircle);
 
   // Listen for profile menu events (Kelas Saya / Notification preference)
@@ -951,7 +954,7 @@ export default function MemberHub({
               </div>
 
               <div className="space-y-1.5">
-                {COMMUNITY_CIRCLES.map((circle) => {
+                {circles.map((circle) => {
                   const unlocked = canAccessCircle(access, circle.slug);
                   const selected = activeCircle === circle.slug;
                   return (
@@ -1392,7 +1395,7 @@ export default function MemberHub({
                     Akun: <span className="font-mono text-white/70">{memberEmail}</span>
                   </p>
                   <p className="mt-2 text-xs text-white/45">
-                    Circle terbuka: {access.allowedCircles.length} / {COMMUNITY_CIRCLES.length}
+                    Circle terbuka: {access.allowedCircles.length} / {circles.length}
                   </p>
                 </div>
 

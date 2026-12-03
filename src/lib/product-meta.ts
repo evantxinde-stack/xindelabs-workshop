@@ -4,12 +4,15 @@ export type DbProductType = "course" | "workshop" | "vip" | "bundle";
 
 export type FulfillmentType = "lms" | "file_link" | "event" | "community" | "hybrid";
 
-const VALID_CIRCLES: CircleSlug[] = [
-  "connect-circle",
-  "ai-agent-circle",
-  "inner-circle",
-  "vip-circle",
-];
+function slugifyCircle(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
 
 export function defaultCircleForDbType(dbType?: string | null): CircleSlug {
   if (dbType === "vip") return "vip-circle";
@@ -138,11 +141,8 @@ export function normalizeProductMeta(raw: unknown, dbType?: string | null): Prod
       ? null
       : Number(src.bump_strike_price);
 
-  const community_circle: CircleSlug =
-    typeof src.community_circle === "string" &&
-    VALID_CIRCLES.includes(src.community_circle as CircleSlug)
-      ? (src.community_circle as CircleSlug)
-      : defaultCircleForDbType(dbType);
+  const rawCircle = typeof src.community_circle === "string" ? slugifyCircle(src.community_circle) : "";
+  const community_circle: CircleSlug = rawCircle || defaultCircleForDbType(dbType);
 
   return {
     category,

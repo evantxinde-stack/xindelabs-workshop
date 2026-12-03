@@ -7,7 +7,7 @@ import { billingAccess, isAdminMember, ownsClass } from "../access";
 import { renewalWindow } from "@/lib/billing";
 import { doneLessonIds, progressPct } from "@/lib/learning";
 import { parseLessonContent } from "@/lib/lesson-content";
-import { resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
+import { mergeCommunityCircles, resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
 import { parseJsonValue } from "@/lib/content";
 import { normalizeProductMeta } from "@/lib/product-meta";
 import {
@@ -59,6 +59,7 @@ export default async function Dashboard({ searchParams }: Props) {
     metaSettingRes,
     notifSettingRes,
     notifPrefsRes,
+    circlesSettingRes,
   ] = await Promise.all([
     userEmail
       ? admin.from("members").select("*").eq("email", userEmail).maybeSingle()
@@ -103,6 +104,7 @@ export default async function Dashboard({ searchParams }: Props) {
     admin.from("settings").select("value").eq("key", "product_catalog_meta").maybeSingle(),
     admin.from("settings").select("value").eq("key", "member_notifications").maybeSingle(),
     admin.from("settings").select("value").eq("key", "member_notification_prefs").maybeSingle(),
+    admin.from("settings").select("value").eq("key", "community_circles").maybeSingle(),
   ]);
 
   const allClasses = (classes ?? []) as ClassRow[];
@@ -196,6 +198,7 @@ export default async function Dashboard({ searchParams }: Props) {
     }
   }
 
+  const allCircles = mergeCommunityCircles(parseJsonValue(circlesSettingRes?.data?.value));
   const ownedProductCircles: CircleSlug[] = active.map(
     (c) => normalizeProductMeta(metaMap[c.id] ?? metaMap[c.slug], c.product_type).community_circle,
   );
@@ -204,6 +207,7 @@ export default async function Dashboard({ searchParams }: Props) {
     member,
     ownedClassSlugs: active.map((c) => c.slug),
     ownedProductCircles,
+    allCircles,
     isAdmin,
   });
 
@@ -251,6 +255,7 @@ export default async function Dashboard({ searchParams }: Props) {
         memberProduct={String(member?.product || "")}
         isAdmin={isAdmin}
         access={communityAccess}
+        circles={allCircles}
         billingState={billingState}
         renewal={renewal}
         vip={vip ?? null}

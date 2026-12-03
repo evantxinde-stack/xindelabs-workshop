@@ -16,26 +16,18 @@ export type MemberNotificationPref = {
   last_read_at: string | null;
 };
 
-const VALID_TARGETS: NotificationTarget[] = [
-  "all",
-  "connect-circle",
-  "ai-agent-circle",
-  "inner-circle",
-  "vip-circle",
-];
-
 export function normalizeNotifications(raw: unknown): MemberNotification[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
     .map((item) => {
-      const target = String(item.circle ?? "all") as NotificationTarget;
+      const target = String(item.circle ?? "all").trim() as NotificationTarget;
       return {
         id: String(item.id ?? ""),
         title: String(item.title ?? "").trim(),
         body: String(item.body ?? "").trim(),
         link: String(item.link ?? "").trim(),
-        circle: VALID_TARGETS.includes(target) ? target : "all",
+        circle: target || "all",
         created_at: String(item.created_at ?? new Date().toISOString()),
       };
     })

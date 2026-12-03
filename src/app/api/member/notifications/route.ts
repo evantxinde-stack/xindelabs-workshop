@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { admin } from "@/lib/supabase/server";
 import { isAdminMember, learnMember, ownsClass } from "@/app/learn/access";
-import { resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
+import { mergeCommunityCircles, resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
 import { parseJsonValue } from "@/lib/content";
 import { normalizeProductMeta } from "@/lib/product-meta";
 import {
@@ -18,14 +18,17 @@ async function loadMemberAndAccess() {
   if (!user && !isAdmin) return null;
 
   const email = (user?.email || "admin@xindelabs.web.id").toLowerCase();
-  const [{ data: classes }, { data: orders }, { data: metaSetting }] = await Promise.all([
-    admin.from("classes").select("id,slug,product_type").eq("is_published", true),
-    user?.email
-      ? admin.from("orders").select("class_id,product,status").eq("email", user.email).eq("status", "paid")
-      : Promise.resolve({ data: [] }),
-    admin.from("settings").select("value").eq("key", "product_catalog_meta").maybeSingle(),
-  ]);
+  const [{ data: classes }, { data: orders }, { data: metaSetting }, { data: circlesSetting }] =
+    await Promise.all([
+      admin.from("classes").select("id,slug,product_type").eq("is_published", true),
+      user?.email
+        ? admin.from("orders").select("class_id,product,status").eq("email", user.email).eq("status", "paid")
+        : Promise.resolve({ data: [] }),
+      admin.from("settings").select("value").eq("key", "product_catalog_meta").maybeSingle(),
+      admin.from("settings").select("value").eq("key", "community_circles").maybeSingle(),
+    ]);
 
+  const allCircles = mergeCommunityCircles(parseJsonValue(circlesSetting?.value));
   const ownedClasses = (classes ?? []).filter((c: any) => ownsClass(member, c, orders ?? []));
   const metaMap = parseJsonValue(metaSetting?.value) as Record<string, unknown>;
   const ownedProductCircles: CircleSlug[] = ownedClasses.map(
@@ -36,6 +39,7 @@ async function loadMemberAndAccess() {
     member,
     ownedClassSlugs: ownedClasses.map((c: any) => String(c.slug)),
     ownedProductCircles,
+    allCircles,
     isAdmin,
   });
 

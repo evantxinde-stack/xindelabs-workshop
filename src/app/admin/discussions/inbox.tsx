@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { COMMUNITY_CIRCLES, badgeStyle, type CircleSlug } from "@/lib/community";
+import { COMMUNITY_CIRCLES, badgeStyle, type CircleDef, type CircleSlug } from "@/lib/community";
 import type { MemberNotification, NotificationTarget } from "@/lib/notifications";
 
 type QaRow = {
@@ -49,6 +49,7 @@ type Props = {
   initialPosts: PostRow[];
   initialComments: CommentRow[];
   initialNotifications?: MemberNotification[];
+  circles?: CircleDef[];
   classes: { id: string; slug: string; title: string }[];
   lessons: { id: string; title: string; class_id: string }[];
 };
@@ -72,6 +73,7 @@ export default function DiscussionsInbox({
   initialPosts,
   initialComments,
   initialNotifications = [],
+  circles = COMMUNITY_CIRCLES,
   classes,
   lessons,
 }: Props) {
@@ -585,7 +587,7 @@ export default function DiscussionsInbox({
               >
                 Semua Circle
               </button>
-              {COMMUNITY_CIRCLES.map((c) => (
+              {circles.map((c) => (
                 <button
                   key={c.slug}
                   type="button"
@@ -625,7 +627,7 @@ export default function DiscussionsInbox({
                     onChange={(e) => setNewCircle(e.target.value as CircleSlug)}
                     className="mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm text-white"
                   >
-                    {COMMUNITY_CIRCLES.map((c) => (
+                    {circles.map((c) => (
                       <option key={c.slug} value={c.slug}>
                         {c.name}
                       </option>
@@ -694,7 +696,7 @@ export default function DiscussionsInbox({
               {filteredPosts.map((post) => {
                 const postComments = comments.filter((c) => c.post_id === post.id);
                 const circleName =
-                  COMMUNITY_CIRCLES.find((c) => c.slug === post.circle)?.name || post.circle;
+                  circles.find((c) => c.slug === post.circle)?.name || post.circle;
 
                 return (
                   <article
@@ -823,7 +825,7 @@ export default function DiscussionsInbox({
                   className="mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-sm text-white"
                 >
                   <option value="all">Semua Member</option>
-                  {COMMUNITY_CIRCLES.map((c) => (
+                  {circles.map((c) => (
                     <option key={c.slug} value={c.slug}>
                       Khusus #{c.name}
                     </option>
@@ -887,7 +889,7 @@ export default function DiscussionsInbox({
                       <span className="rounded-md border border-[#00FF88]/30 bg-[#00FF88]/10 px-2 py-0.5 font-mono text-[10px] text-[#00FF88]">
                         {n.circle === "all"
                           ? "Semua Member"
-                          : `#${COMMUNITY_CIRCLES.find((c) => c.slug === n.circle)?.name || n.circle}`}
+                          : `#${circles.find((c) => c.slug === n.circle)?.name || n.circle}`}
                       </span>
                       <span className="font-mono text-[11px] text-white/40">
                         {fmtDate(n.created_at)}
