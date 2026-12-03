@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { collectIncludedClassIds, normalizeProductMeta } from "../src/lib/product-meta.ts";
+import {
+  collectIncludedClassIds,
+  isPackageAccessProduct,
+  normalizeProductMeta,
+} from "../src/lib/product-meta.ts";
 import {
   BLOCK_CATALOG,
   checkoutPagePresetBlocks,
@@ -75,4 +79,19 @@ test("Group Coaching / bundle included_class_ids unlocks selected courses for pa
   assert.equal(unlocked.has("cls-ai-agent"), true);
   assert.equal(unlocked.has("cls-n8n"), true);
   assert.equal(unlocked.has("cls-other"), false);
+
+  assert.equal(
+    isPackageAccessProduct(
+      { id: "pkg-coaching", slug: "group-coaching-1", product_type: "vip" },
+      { "pkg-coaching": { included_class_ids: ["cls-ai-agent"] } },
+    ),
+    true,
+  );
+  assert.equal(
+    isPackageAccessProduct(
+      { id: "cls-ai-agent", slug: "ai-agent", product_type: "course" },
+      {},
+    ),
+    false,
+  );
 });

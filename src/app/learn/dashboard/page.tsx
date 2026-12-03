@@ -9,7 +9,11 @@ import { doneLessonIds, progressPct } from "@/lib/learning";
 import { parseLessonContent } from "@/lib/lesson-content";
 import { mergeCommunityCircles, resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
 import { parseJsonValue } from "@/lib/content";
-import { collectIncludedClassIds, normalizeProductMeta } from "@/lib/product-meta";
+import {
+  collectIncludedClassIds,
+  isPackageAccessProduct,
+  normalizeProductMeta,
+} from "@/lib/product-meta";
 import {
   filterNotificationsForMember,
   normalizeNotificationPref,
@@ -168,10 +172,14 @@ export default async function Dashboard({ searchParams }: Props) {
   }
 
   const billingState = billingAccess(member);
-  const active = allClasses.filter((x) => ownedIds.includes(x.id));
+  const ownedAll = allClasses.filter((x) => ownedIds.includes(x.id));
+  // Package/bundle access products unlock included courses & Community Circle,
+  // but do not clutter the Classroom grid themselves.
+  const active = ownedAll.filter((x) => !isPackageAccessProduct(x, metaMap));
   const locked = allClasses.filter(
     (x) =>
       !ownedIds.includes(x.id) &&
+      !isPackageAccessProduct(x, metaMap) &&
       !normalizeProductMeta(metaMap[x.id] ?? metaMap[x.slug], x.product_type).hide_from_catalog,
   );
   const renewal = renewalWindow(member?.paid_until);
@@ -205,13 +213,13 @@ export default async function Dashboard({ searchParams }: Props) {
   }
 
   const allCircles = mergeCommunityCircles(parseJsonValue(circlesSettingRes?.data?.value));
-  const ownedProductCircles: CircleSlug[] = active.map(
+  const ownedProductCircles: CircleSlug[] = ownedAll.map(
     (c) => normalizeProductMeta(metaMap[c.id] ?? metaMap[c.slug], c.product_type).community_circle,
   );
 
   const communityAccess = resolveMemberCommunityAccess({
     member,
-    ownedClassSlugs: active.map((c) => c.slug),
+    ownedClassSlugs: ownedAll.map((c) => c.slug),
     ownedProductCircles,
     allCircles,
     isAdmin,

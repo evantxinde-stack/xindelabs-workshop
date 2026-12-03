@@ -210,3 +210,18 @@ export function collectIncludedClassIds(
   }
   return unlocked;
 }
+
+/**
+ * Package / bundle access products (e.g. Group Coaching packages granting access
+ * to selected courses) should unlock their included courses & Community Circle
+ * without cluttering the Classroom grid as a standalone empty course card.
+ */
+export function isPackageAccessProduct(
+  cls: { id: string; slug?: string | null; product_type?: string | null },
+  metaMap: Record<string, unknown>,
+): boolean {
+  if (cls.product_type === "bundle") return true;
+  const raw = metaMap[cls.id] ?? (cls.slug ? metaMap[cls.slug] : undefined);
+  const meta = normalizeProductMeta(raw, cls.product_type);
+  return meta.included_class_ids.length > 0;
+}
