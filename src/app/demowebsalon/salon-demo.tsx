@@ -104,6 +104,10 @@ export default function SalonDemo() {
   }, [salon.name, customer, picked, date, time, totalPrice, totalDuration]);
 
   const waLink = `https://wa.me/${salon.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(waText)}`;
+  const waChat = (msg?: string) =>
+    `https://wa.me/${salon.phone.replace(/[^0-9]/g, "")}${msg ? `?text=${encodeURIComponent(msg)}` : ""}`;
+  const waService = (name: string, price: number) =>
+    waChat(`Halo ${salon.name}, saya mau tanya jadwal untuk ${name} (${rupiah(price)}). Masih ada slot minggu ini?`);
 
   async function copyText() {
     try {
@@ -121,7 +125,7 @@ export default function SalonDemo() {
   const navLink = "text-[11px] uppercase tracking-[0.16em] hover:text-roseclay-700 transition";
 
   return (
-    <div className="min-h-screen bg-cream-50 text-espresso-900 font-[family-name:var(--font-salon-sans)] antialiased">
+    <div className="min-h-screen bg-cream-50 text-espresso-900 font-[family-name:var(--font-salon-sans)] antialiased pb-[68px] sm:pb-0">
       <div className="bg-espresso-900 text-cream-100">
         <div className="max-w-[1180px] mx-auto px-5 sm:px-8 h-9 flex items-center justify-between text-[10px] uppercase tracking-[0.18em]">
           <span className="truncate">Jakarta · Senin–Minggu 09.00–20.00</span>
@@ -215,7 +219,7 @@ export default function SalonDemo() {
             <div className="lg:col-span-6">
               <figure className="relative">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/demo-salon/hero.jpg" alt="Interior studio perawatan" className="w-full aspect-[4/5] sm:aspect-[5/4] lg:aspect-[4/5] object-cover" />
+                <img src="/demo-salon/studio-1.jpg" alt="Suasana studio perawatan" className="w-full aspect-[4/5] sm:aspect-[5/4] lg:aspect-[4/5] object-cover" />
                 <figcaption className="absolute left-0 bottom-0 bg-cream-50 px-4 py-3 sm:px-5 sm:py-4 max-w-[76%]">
                   <p className="text-[10px] uppercase tracking-[0.18em] text-roseclay-700">Kunjungan pertama</p>
                   <p className="mt-1.5 text-[13px] leading-snug">Hair spa &amp; blow, potongan 15% sampai akhir bulan.</p>
@@ -228,20 +232,20 @@ export default function SalonDemo() {
         <section id="layanan" className="border-t border-espresso-900/10">
           <div className="max-w-[1180px] mx-auto px-5 sm:px-8 py-14 lg:py-20">
             <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
-              <h2 className="font-[family-name:var(--font-salon-serif)] text-[30px] sm:text-[38px] leading-tight max-w-[22ch]">Tiga ruang, satu standar perawatan.</h2>
+              <h2 className="font-[family-name:var(--font-salon-serif)] text-[30px] sm:text-[38px] leading-tight max-w-[24ch]">Ruang yang dibuat untuk melambat.</h2>
               <p className="text-[11px] uppercase tracking-[0.16em] text-espresso-800/45">01 — 03</p>
             </div>
 
             <div className="grid md:grid-cols-3 gap-8 lg:gap-10">
               {[
-                { img: "/demo-salon/hair.jpg", alt: "Penataan rambut", no: "01", title: "Rambut", text: "Potongan presisi, creambath aromaterapi, keratin, dan pewarnaan lembut.", jump: "Rambut" as const },
-                { img: "/demo-salon/facial.jpg", alt: "Perawatan wajah", no: "02", title: "Facial & Spa", text: "Deep cleansing, totok wajah, dan serum botani untuk kulit yang tenang.", jump: "Facial & Spa" as const },
-                { img: "/demo-salon/nail.jpg", alt: "Perawatan kuku", no: "03", title: "Kuku & Bulu Mata", text: "Gel polish, Russian manicure, lash extension, dan brow lamination.", jump: "Kuku & Bulu Mata" as const },
+                { img: "/demo-salon/studio-1.jpg", no: "01", title: "Ruang tunggu", text: "Pencahayaan hangat, kursi nyaman, dan teh herbal sebelum perawatan dimulai." },
+                { img: "/demo-salon/studio-2.jpg", no: "02", title: "Area perawatan", text: "Tiga kursi hair dan dua ruang facial dengan pintu terpisah." },
+                { img: "/demo-salon/studio-3.jpg", no: "03", title: "Detail & produk", text: "Produk BPOM dan alat yang dibersihkan ulang di antara tamu." },
               ].map((item) => (
                 <article key={item.title} className="group">
                   <div className="overflow-hidden">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={item.img} alt={item.alt} className="w-full aspect-[4/5] object-cover transition duration-700 group-hover:scale-[1.03]" />
+                    <img src={item.img} alt={item.title} className="w-full aspect-[4/5] object-cover transition duration-700 group-hover:scale-[1.03]" />
                   </div>
                   <div className="pt-5 flex items-start justify-between gap-4">
                     <div>
@@ -250,18 +254,25 @@ export default function SalonDemo() {
                     </div>
                     <span className="text-[10px] tracking-[0.16em] text-espresso-800/35 pt-1.5">{item.no}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategory(item.jump);
-                      setQuery("");
-                      document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
-                    }}
-                    className="mt-4 text-[10px] uppercase tracking-[0.16em] border-b border-espresso-900/30 pb-1 hover:border-roseclay-700 hover:text-roseclay-700 transition cursor-pointer"
-                  >
-                    Lihat menu
-                  </button>
                 </article>
+              ))}
+            </div>
+
+            <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-espresso-900/15 pt-6">
+              <span className="text-[11px] uppercase tracking-[0.16em] text-espresso-800/45">Perawatan</span>
+              {["Rambut", "Facial & Spa", "Kuku & Bulu Mata", "Paket Hemat"].map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => {
+                    setCategory(c as (typeof CATEGORIES)[number]);
+                    setQuery("");
+                    document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  className="text-[11px] uppercase tracking-[0.14em] border-b border-espresso-900/30 pb-0.5 hover:border-roseclay-700 hover:text-roseclay-700 transition cursor-pointer"
+                >
+                  {c}
+                </button>
               ))}
             </div>
           </div>
@@ -318,7 +329,7 @@ export default function SalonDemo() {
                               <span className="text-[14px] tabular-nums">{rupiah(s.price)}</span>
                             </div>
                             <p className="mt-1 text-[12.5px] leading-relaxed text-espresso-800/60 max-w-[52ch]">{s.desc}</p>
-                            <div className="mt-2.5 flex items-center gap-5">
+                            <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2">
                               <span className="text-[10px] uppercase tracking-[0.14em] text-espresso-800/40">{s.duration} menit</span>
                               <button
                                 type="button"
@@ -330,6 +341,14 @@ export default function SalonDemo() {
                               >
                                 {on ? "Dipilih, hapus" : "Tambah"}
                               </button>
+                              <a
+                                href={waService(s.name, s.price)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] uppercase tracking-[0.14em] pb-0.5 border-b border-emerald-700/40 text-emerald-800 hover:border-emerald-800 transition"
+                              >
+                                Tanya via WA
+                              </a>
                             </div>
                           </div>
                         </div>
@@ -344,7 +363,10 @@ export default function SalonDemo() {
 
               <aside className="lg:col-span-5 lg:sticky lg:top-[104px] bg-cream-50 border border-espresso-900/15 p-6 sm:p-8">
                 <div className="flex items-baseline justify-between border-b border-espresso-900/15 pb-4">
-                  <h3 className="font-[family-name:var(--font-salon-serif)] text-[24px]">Reservasi</h3>
+                  <div>
+                    <h3 className="font-[family-name:var(--font-salon-serif)] text-[24px]">Reservasi</h3>
+                    <p className="mt-1 text-[11px] text-espresso-800/50">Pilih perawatan, isi nama, kirim WhatsApp.</p>
+                  </div>
                   <span className="text-[10px] uppercase tracking-[0.14em] text-espresso-800/45">{picked.length} dipilih</span>
                 </div>
 
@@ -382,6 +404,28 @@ export default function SalonDemo() {
                     <div>
                       <label htmlFor="bookingDate" className={label}>Tanggal</label>
                       <input id="bookingDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
+                      <div className="mt-2 flex gap-3">
+                        {[
+                          { t: "Hari ini", d: 0 },
+                          { t: "Besok", d: 1 },
+                        ].map((o) => {
+                          const d = new Date();
+                          d.setDate(d.getDate() + o.d);
+                          const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+                          return (
+                            <button
+                              key={o.t}
+                              type="button"
+                              onClick={() => setDate(iso)}
+                              className={`text-[10px] uppercase tracking-[0.12em] px-2.5 py-1 border transition cursor-pointer ${
+                                date === iso ? "bg-espresso-900 text-cream-50 border-espresso-900" : "border-espresso-900/20 hover:border-espresso-900/50"
+                              }`}
+                            >
+                              {o.t}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     <div>
                       <label htmlFor="bookingTime" className={label}>Jam</label>
@@ -481,13 +525,38 @@ export default function SalonDemo() {
         </section>
       </main>
 
+      {/* mobile sticky booking bar */}
+      <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-cream-50 border-t border-espresso-900/20 px-4 py-3 flex items-center gap-3">
+        <div className="min-w-0">
+          <div className="text-[10px] uppercase tracking-[0.14em] text-espresso-800/50">
+            {picked.length ? `${picked.length} perawatan` : "Belum pilih perawatan"}
+          </div>
+          <div className="text-[15px] tabular-nums">{picked.length ? rupiah(totalPrice) : rupiah(0)}</div>
+        </div>
+        <a
+          href={picked.length ? waLink : waChat(`Halo ${salon.name}, saya mau tanya jadwal perawatan.`)}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => {
+            if (picked.length && !customer.trim()) {
+              e.preventDefault();
+              document.getElementById("custName")?.focus();
+              document.getElementById("custName")?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+          }}
+          className="flex-1 bg-espresso-900 text-cream-50 py-3.5 text-[11px] uppercase tracking-[0.16em] text-center"
+        >
+          {picked.length && customer.trim() ? "Kirim reservasi" : picked.length ? "Isi nama dulu" : "Chat WhatsApp"}
+        </a>
+      </div>
+
       <button
         type="button"
         onClick={() => {
           setDraft(salon);
           setCustomizeOpen(true);
         }}
-        className="fixed bottom-0 right-0 z-40 bg-cream-50 border-l border-t border-espresso-900/20 px-4 py-2.5 text-[10px] uppercase tracking-[0.16em] hover:bg-cream-100 transition cursor-pointer"
+        className="fixed bottom-[68px] right-0 sm:bottom-0 z-40 bg-cream-50 border-l border-t border-espresso-900/20 px-4 py-2.5 text-[10px] uppercase tracking-[0.16em] hover:bg-cream-100 transition cursor-pointer"
       >
         Kustomisasi demo
       </button>
