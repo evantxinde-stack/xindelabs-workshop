@@ -9,16 +9,16 @@
 
 /* demo-salon palette (scoped utilities, no global effect) */
 @theme {
-  --color-cream-50: #fdfaf5;
-  --color-cream-100: #f8f0e6;
-  --color-cream-200: #ecdfcf;
-  --color-espresso-800: #4b382d;
-  --color-espresso-900: #2b1d16;
-  --color-roseclay-100: #f8e5dd;
-  --color-roseclay-400: #d99a7e;
-  --color-roseclay-500: #cc8163;
-  --color-roseclay-600: #b96a4c;
-  --color-roseclay-700: #9a5439;
+  --color-cream-50: #f6f1e8;
+  --color-cream-100: #efe7da;
+  --color-cream-200: #ded0bd;
+  --color-espresso-800: #3a2e26;
+  --color-espresso-900: #1d1512;
+  --color-roseclay-100: #efe0d6;
+  --color-roseclay-400: #b98974;
+  --color-roseclay-500: #9e6b53;
+  --color-roseclay-600: #8a5942;
+  --color-roseclay-700: #6f4530;
   --font-salon-serif: "Cormorant Garamond", ui-serif, Georgia, serif;
   --font-salon-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
