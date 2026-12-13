@@ -519,7 +519,7 @@ export default function SalonDemo() {
           <div className="border-t border-cream-100/10">
             <div className="max-w-[1180px] mx-auto px-5 sm:px-8 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[10px] uppercase tracking-[0.14em] text-cream-100/30">
               <span>© 2026 {salon.name} Beauty &amp; Care</span>
-              <span>Halaman demo portofolio · XindeLabs</span>
+              <span>Halaman demo portofolio · XindeLabs · <a href="/demowebsalon/admin" className="underline underline-offset-4 hover:text-cream-100 transition">Admin panel</a></span>
             </div>
           </div>
         </section>
