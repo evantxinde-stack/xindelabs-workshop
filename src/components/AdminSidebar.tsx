@@ -20,6 +20,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/admin/products", label: "Product Management" },
       { href: "/admin/lms/courses", label: "Course Management" },
+      { href: "/admin/platform", label: "AI Learning Platform" },
       { href: "/admin/discussions", label: "Tanya Jawab & Komunitas" },
       { href: "/admin/workshops", label: "Workshop Kit" },
       { href: "/admin/vip", label: "VIP Manager" },

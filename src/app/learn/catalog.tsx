@@ -8,6 +8,7 @@ export type ClassRow = { id: string; slug: string; title: string; description?: 
 
 const LEARN_LINKS = [
   { href: "/learn/kelas", label: "kelas" },
+  { href: "/learn/pricing", label: "pricing" },
   { href: "/learn/vip", label: "vip lounge" },
 ];
 

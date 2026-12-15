@@ -15,6 +15,13 @@ import {
 } from "@/lib/community";
 import type { SiteConfig } from "@/lib/site-config";
 import type { MemberNotification } from "@/lib/notifications";
+import {
+  canAccessVaultItem,
+  type AudienceTrack,
+  type LearningPath,
+  type MemberOnboardingProfile,
+  type PromptVaultItem,
+} from "@/lib/learning-paths";
 
 type TabKey = "community" | "classroom" | "resources" | "about";
 
@@ -74,6 +81,9 @@ type Props = {
   initialNotifications?: MemberNotification[];
   initialUnreadCount?: number;
   initialNotifEnabled?: boolean;
+  learningPaths?: LearningPath[];
+  promptVault?: PromptVaultItem[];
+  initialOnboarding?: MemberOnboardingProfile | null;
   accountMenu?: ReactNode;
 };
 
@@ -125,6 +135,9 @@ export default function MemberHub({
   initialNotifications = [],
   initialUnreadCount = 0,
   initialNotifEnabled = true,
+  learningPaths = [],
+  promptVault = [],
+  initialOnboarding = null,
   accountMenu,
 }: Props) {
   const [tab, setTab] = useState<TabKey>(initialTab);
@@ -156,6 +169,51 @@ export default function MemberHub({
   // Comment draft per post
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [submittingComment, setSubmittingComment] = useState<string | null>(null);
+
+  // Onboarding & Learning Paths state
+  const [onboarding, setOnboarding] = useState<MemberOnboardingProfile | null>(initialOnboarding);
+  const [onboardingOpen, setOnboardingOpen] = useState(!initialOnboarding && !isAdmin);
+  const [obAudience, setObAudience] = useState<AudienceTrack>(
+    initialOnboarding?.audience || "business",
+  );
+  const [obGoal, setObGoal] = useState(initialOnboarding?.goal || "");
+  const [obSaving, setObSaving] = useState(false);
+
+  const [selectedPathId, setSelectedPathId] = useState<string>(() => {
+    if (initialOnboarding) {
+      const match = learningPaths.find((p) => p.audience === initialOnboarding.audience);
+      if (match) return match.id;
+    }
+    return "all";
+  });
+
+  // Prompt Vault state
+  const [vaultCategory, setVaultCategory] = useState("all");
+  const [copiedVaultId, setCopiedVaultId] = useState<string | null>(null);
+
+  async function saveOnboarding(e: React.FormEvent) {
+    e.preventDefault();
+    setObSaving(true);
+    try {
+      const res = await fetch("/api/member/onboarding", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audience: obAudience, goal: obGoal }),
+      });
+      const json = await res.json().catch(() => ({}));
+      const saved: MemberOnboardingProfile = json.data || {
+        audience: obAudience,
+        goal: obGoal,
+        completed_at: new Date().toISOString(),
+      };
+      setOnboarding(saved);
+      const match = learningPaths.find((p) => p.audience === saved.audience);
+      if (match) setSelectedPathId(match.id);
+      setOnboardingOpen(false);
+    } finally {
+      setObSaving(false);
+    }
+  }
 
   const selectedCircleDef =
     circles.find((c) => c.slug === activeCircle) ?? circles[0] ?? COMMUNITY_CIRCLES[0];
@@ -385,6 +443,47 @@ export default function MemberHub({
             `${r.label} ${r.classTitle} ${r.lessonTitle}`.toLowerCase().includes(q),
           ),
     [courseResources, q],
+  );
+
+  const activeLearningPath = useMemo(
+    () => learningPaths.find((p) => p.id === selectedPathId) ?? null,
+    [learningPaths, selectedPathId],
+  );
+  const pathClassIdSet = useMemo(
+    () =>
+      activeLearningPath && activeLearningPath.class_ids.length > 0
+        ? new Set(activeLearningPath.class_ids)
+        : null,
+    [activeLearningPath],
+  );
+
+  const pathAwareActiveClasses = useMemo(
+    () =>
+      pathClassIdSet
+        ? filteredActiveClasses.filter((c) => pathClassIdSet.has(c.id))
+        : filteredActiveClasses,
+    [filteredActiveClasses, pathClassIdSet],
+  );
+  const pathAwareLockedClasses = useMemo(
+    () =>
+      pathClassIdSet
+        ? filteredLockedClasses.filter((c) => pathClassIdSet.has(c.id))
+        : filteredLockedClasses,
+    [filteredLockedClasses, pathClassIdSet],
+  );
+
+  const vaultCategories = useMemo(
+    () => Array.from(new Set(promptVault.map((v) => v.category).filter(Boolean))),
+    [promptVault],
+  );
+  const filteredPromptVault = useMemo(
+    () =>
+      promptVault.filter((v) => {
+        if (vaultCategory !== "all" && v.category !== vaultCategory) return false;
+        if (!q) return true;
+        return `${v.title} ${v.description} ${v.category} ${v.prompt_text}`.toLowerCase().includes(q);
+      }),
+    [promptVault, vaultCategory, q],
   );
 
   const waHref = `https://wa.me/${globalConfig.wa_admin_number.replace(/\D/g, "")}`;
@@ -764,6 +863,73 @@ export default function MemberHub({
         {/* ===================== TAB: CLASSROOM ===================== */}
         {tab === "classroom" ? (
           <div className="space-y-8">
+            {/* Learning Paths Switcher & Track Banner */}
+            {learningPaths.length > 0 && !q ? (
+              <section className="rounded-3xl border border-[#163020] bg-[#0A140E] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
+                      // learning path · jalur belajar
+                    </p>
+                    <h2 className="mt-1 text-lg font-bold text-white">
+                      {activeLearningPath
+                        ? activeLearningPath.title
+                        : "Semua Jalur Belajar XindeLabs"}
+                    </h2>
+                    {activeLearningPath?.subtitle ? (
+                      <p className="mt-1 max-w-2xl text-xs leading-relaxed text-white/55">
+                        {activeLearningPath.subtitle}
+                      </p>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOnboardingOpen(true)}
+                    className="rounded-xl border border-white/15 px-3 py-1.5 font-mono text-[11px] text-white/65 transition hover:border-[#00FF88]/50 hover:text-[#00FF88]"
+                  >
+                    {onboarding
+                      ? `Track: ${onboarding.audience === "builder" ? "AI Builder" : "Business Owner"} · Ubah`
+                      : "Pilih Jalur Belajar"}
+                  </button>
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPathId("all")}
+                    className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] transition ${
+                      selectedPathId === "all"
+                        ? "bg-[#00FF88] font-bold text-[#050A07]"
+                        : "border border-white/15 text-white/60 hover:text-white"
+                    }`}
+                  >
+                    Semua Kelas
+                  </button>
+                  {learningPaths.map((lp) => (
+                    <button
+                      key={lp.id}
+                      type="button"
+                      onClick={() => setSelectedPathId(lp.id)}
+                      className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] transition ${
+                        selectedPathId === lp.id
+                          ? "bg-[#00FF88] font-bold text-[#050A07]"
+                          : "border border-white/15 text-white/60 hover:text-white"
+                      }`}
+                    >
+                      {lp.audience === "builder" ? "⚡ " : "🚀 "}
+                      {lp.title}
+                    </button>
+                  ))}
+                  <Link
+                    href="/learn/pricing"
+                    className="ml-auto rounded-full border border-[#00FF88]/35 bg-[#00FF88]/10 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-[#050A07]"
+                  >
+                    Upgrade Inner Circle →
+                  </Link>
+                </div>
+              </section>
+            ) : null}
+
             {vip && !q ? (
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#00FF88]/30 bg-[#0B1F16] p-5">
                 <div>
@@ -806,13 +972,13 @@ export default function MemberHub({
               <div className="flex items-baseline justify-between gap-4">
                 <h2 className="text-xl font-bold text-white sm:text-2xl">Kelas &amp; Workshop Aktif</h2>
                 <span className="font-mono text-xs text-white/45">
-                  {filteredActiveClasses.length} kelas dimiliki
+                  {pathAwareActiveClasses.length} kelas dimiliki
                 </span>
               </div>
 
-              {filteredActiveClasses.length > 0 ? (
+              {pathAwareActiveClasses.length > 0 ? (
                 <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-                  {filteredActiveClasses.map((x) => {
+                  {pathAwareActiveClasses.map((x) => {
                     const isWorkshop = x.product_type === "workshop";
                     const href = isWorkshop ? `/learn/workshop/${x.slug}` : `/learn/course/${x.slug}`;
                     const cover =
@@ -897,11 +1063,11 @@ export default function MemberHub({
               )}
             </section>
 
-            {filteredLockedClasses.length > 0 ? (
+            {pathAwareLockedClasses.length > 0 ? (
               <section>
                 <h2 className="text-xl font-bold text-white sm:text-2xl">Kelas &amp; Program Lainnya</h2>
                 <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-                  {filteredLockedClasses.map((x) => {
+                  {pathAwareLockedClasses.map((x) => {
                     const vipClass =
                       String(`${x.slug} ${x.product_type}`).toLowerCase().includes("vip") ||
                       String(`${x.slug} ${x.product_type}`).toLowerCase().includes("mentoring");
@@ -1239,7 +1405,154 @@ export default function MemberHub({
 
         {/* ===================== TAB: RESOURCES ===================== */}
         {tab === "resources" ? (
-          <div className="space-y-8">
+          <div className="space-y-10">
+            {/* Prompt & Workflow Vault */}
+            {promptVault.length > 0 ? (
+              <section>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#00FF88]">
+                      // prompt &amp; workflow vault
+                    </p>
+                    <h2 className="mt-1 text-xl font-bold text-white sm:text-2xl">
+                      Perpustakaan Prompt &amp; Template Siap Pakai
+                    </h2>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setVaultCategory("all")}
+                      className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase transition ${
+                        vaultCategory === "all"
+                          ? "bg-[#00FF88] font-bold text-[#050A07]"
+                          : "border border-white/15 text-white/60 hover:text-white"
+                      }`}
+                    >
+                      Semua
+                    </button>
+                    {vaultCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setVaultCategory(cat)}
+                        className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase transition ${
+                          vaultCategory === cat
+                            ? "bg-[#00FF88] font-bold text-[#050A07]"
+                            : "border border-white/15 text-white/60 hover:text-white"
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredPromptVault.length > 0 ? (
+                  <div className="mt-5 grid gap-4 md:grid-cols-2">
+                    {filteredPromptVault.map((item) => {
+                      const unlocked = canAccessVaultItem(item, {
+                        role: access.role,
+                        hasOwnedClasses: activeClasses.length > 0,
+                        isAdmin,
+                      });
+                      const accessLabel =
+                        item.access === "free"
+                          ? "Gratis"
+                          : item.access === "paid"
+                            ? "Member"
+                            : "Inner Circle";
+                      return (
+                        <article
+                          key={item.id}
+                          className={`flex flex-col rounded-2xl border p-5 ${
+                            unlocked
+                              ? "border-[#163020] bg-[#0A140E]"
+                              : "border-white/10 bg-[#0A140E]/60"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-0.5 font-mono text-[10px] uppercase text-[#00FF88]">
+                              {item.category}
+                            </span>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                                item.access === "inner"
+                                  ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-300"
+                                  : item.access === "paid"
+                                    ? "border-cyan-400/40 bg-cyan-400/15 text-cyan-300"
+                                    : "border-white/15 bg-white/5 text-white/60"
+                              }`}
+                            >
+                              {unlocked ? accessLabel : `🔒 ${accessLabel}`}
+                            </span>
+                          </div>
+
+                          <h3 className="mt-3 text-base font-bold text-white">{item.title}</h3>
+                          {item.description ? (
+                            <p className="mt-1 text-xs leading-relaxed text-white/55">
+                              {item.description}
+                            </p>
+                          ) : null}
+
+                          {unlocked ? (
+                            <>
+                              {item.prompt_text ? (
+                                <pre className="mt-3 max-h-36 overflow-y-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[11px] leading-relaxed text-white/75">
+                                  {item.prompt_text}
+                                </pre>
+                              ) : null}
+                              <div className="mt-auto flex flex-wrap gap-2 pt-4">
+                                {item.prompt_text ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(item.prompt_text);
+                                      setCopiedVaultId(item.id);
+                                      setTimeout(() => setCopiedVaultId(null), 1800);
+                                    }}
+                                    className="rounded-xl bg-[#00FF88] px-3.5 py-2 text-xs font-bold text-[#050A07] hover:bg-[#5cffb3]"
+                                  >
+                                    {copiedVaultId === item.id ? "Tersalin ✓" : "Copy Prompt"}
+                                  </button>
+                                ) : null}
+                                {item.download_url ? (
+                                  <a
+                                    href={item.download_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="rounded-xl border border-[#00FF88]/40 px-3.5 py-2 text-xs font-semibold text-[#00FF88] hover:bg-[#00FF88]/10"
+                                  >
+                                    Download Template ↗
+                                  </a>
+                                ) : null}
+                              </div>
+                            </>
+                          ) : (
+                            <div className="mt-auto pt-4">
+                              <div className="rounded-xl border border-dashed border-white/15 bg-black/30 p-3 text-xs text-white/50">
+                                Prompt &amp; workflow ini khusus untuk level{" "}
+                                <strong className="text-white/80">{accessLabel}</strong>.
+                              </div>
+                              <Link
+                                href="/learn/pricing"
+                                className="mt-3 inline-flex items-center justify-center rounded-xl border border-[#00FF88]/45 bg-[#00FF88]/10 px-4 py-2 text-xs font-bold text-[#00FF88] hover:bg-[#00FF88] hover:text-[#050A07]"
+                              >
+                                Buka Akses via Upgrade →
+                              </Link>
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="mt-4 text-sm text-white/45">
+                    Tidak ada prompt yang cocok dengan filter atau pencarian.
+                  </p>
+                )}
+              </section>
+            ) : null}
+
             <section>
               <h2 className="text-xl font-bold text-white sm:text-2xl">Resource Komunitas</h2>
               <p className="mt-1 text-sm text-white/55">
@@ -1420,6 +1733,109 @@ export default function MemberHub({
           </div>
         ) : null}
       </main>
+
+      {/* ===================== ONBOARDING 30 DETIK MODAL ===================== */}
+      {onboardingOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pilih Jalur Belajar"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setOnboardingOpen(false)}
+        >
+          <form
+            onSubmit={saveOnboarding}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg space-y-5 rounded-3xl border border-[#00FF88]/35 bg-[#0A140E] p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
+                  // onboarding cepat · 30 detik
+                </p>
+                <h2 className="mt-1 text-xl font-bold text-white">
+                  Kamu datang ke XindeLabs sebagai apa?
+                </h2>
+                <p className="mt-1 text-xs text-white/55">
+                  Pilih jalur utamamu supaya Classroom langsung menampilkan urutan materi yang paling relevan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOnboardingOpen(false)}
+                aria-label="Tutup"
+                className="rounded-lg border border-white/10 px-2.5 py-1 font-mono text-xs text-white/60 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setObAudience("business")}
+                className={`rounded-2xl border p-4 text-left transition ${
+                  obAudience === "business"
+                    ? "border-[#00FF88] bg-[#00FF88]/10"
+                    : "border-white/15 bg-black/25 hover:border-white/30"
+                }`}
+              >
+                <p className="text-lg">🚀</p>
+                <p className="mt-2 text-sm font-bold text-white">Business Owner &amp; Creator</p>
+                <p className="mt-1 text-xs leading-relaxed text-white/55">
+                  Fokus hasil bisnis tanpa ribet coding: otomasi operasional, follow-up leads, &amp; konten.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setObAudience("builder")}
+                className={`rounded-2xl border p-4 text-left transition ${
+                  obAudience === "builder"
+                    ? "border-[#00FF88] bg-[#00FF88]/10"
+                    : "border-white/15 bg-black/25 hover:border-white/30"
+                }`}
+              >
+                <p className="text-lg">⚡</p>
+                <p className="mt-2 text-sm font-bold text-white">AI Builder &amp; Agency</p>
+                <p className="mt-1 text-xs leading-relaxed text-white/55">
+                  Fokus teknis: bangun AI Agent 24/7 di VPS, workflow automasi, &amp; jual jasa ke klien.
+                </p>
+              </button>
+            </div>
+
+            <label className="block">
+              <span className="mb-1 block text-xs text-white/60">
+                Target utama 30 hari ke depan (opsional)
+              </span>
+              <input
+                type="text"
+                value={obGoal}
+                onChange={(e) => setObGoal(e.target.value)}
+                placeholder="Mis. Bikin CS AI WhatsApp untuk toko online saya"
+                className="input-dark w-full text-sm"
+              />
+            </label>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setOnboardingOpen(false)}
+                className="rounded-xl border border-white/15 px-4 py-2 text-xs text-white/60 hover:text-white"
+              >
+                Lewati dulu
+              </button>
+              <button
+                type="submit"
+                disabled={obSaving}
+                className="rounded-xl bg-[#00FF88] px-5 py-2.5 text-xs font-bold text-[#050A07] hover:bg-[#5cffb3] disabled:opacity-50"
+              >
+                {obSaving ? "Menyimpan..." : "Simpan Jalur Belajar →"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
     </div>
   );
 }

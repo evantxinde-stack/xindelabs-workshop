@@ -19,6 +19,10 @@ import {
   normalizeNotificationPref,
   normalizeNotifications,
 } from "@/lib/notifications";
+import {
+  normalizePlatformConfig,
+  type MemberOnboardingProfile,
+} from "@/lib/learning-paths";
 import { getSiteConfig } from "@/lib/site-config.server";
 import MemberAccountMenu, {
   type MemberCertItem,
@@ -64,6 +68,8 @@ export default async function Dashboard({ searchParams }: Props) {
     notifSettingRes,
     notifPrefsRes,
     circlesSettingRes,
+    platformConfigRes,
+    onboardingRes,
   ] = await Promise.all([
     userEmail
       ? admin.from("members").select("*").eq("email", userEmail).maybeSingle()
@@ -109,6 +115,8 @@ export default async function Dashboard({ searchParams }: Props) {
     admin.from("settings").select("value").eq("key", "member_notifications").maybeSingle(),
     admin.from("settings").select("value").eq("key", "member_notification_prefs").maybeSingle(),
     admin.from("settings").select("value").eq("key", "community_circles").maybeSingle(),
+    admin.from("settings").select("value").eq("key", "platform_learning_config").maybeSingle(),
+    admin.from("settings").select("value").eq("key", "member_onboarding_profiles").maybeSingle(),
   ]);
 
   const metaMap = (parseJsonValue(metaSettingRes?.data?.value) || {}) as Record<string, unknown>;
@@ -252,6 +260,13 @@ export default async function Dashboard({ searchParams }: Props) {
     created_at: o.created_at ?? null,
   }));
 
+  const platformConfig = normalizePlatformConfig(parseJsonValue(platformConfigRes?.data?.value));
+  const onboardingMap = (parseJsonValue(onboardingRes?.data?.value) || {}) as Record<
+    string,
+    MemberOnboardingProfile
+  >;
+  const onboardingProfile = onboardingMap[email] ?? null;
+
   const memberName = isAdmin && !member?.name ? "Xinde (Admin)" : member?.name || email;
 
   const sp = searchParams ? await searchParams : {};
@@ -289,6 +304,9 @@ export default async function Dashboard({ searchParams }: Props) {
         initialNotifications={memberNotifs}
         initialUnreadCount={unreadCount}
         initialNotifEnabled={notifPref.enabled}
+        learningPaths={platformConfig.learning_paths}
+        promptVault={platformConfig.prompt_vault}
+        initialOnboarding={onboardingProfile}
         accountMenu={
           <MemberAccountMenu
             memberName={memberName}
