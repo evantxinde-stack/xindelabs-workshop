@@ -5,6 +5,7 @@ import Link from "next/link";
 import { progressPct, nextLesson } from "@/lib/learning";
 import { parseLessonContent, renderLessonBodyHtml } from "@/lib/lesson-content";
 import { badgeStyle } from "@/lib/community";
+import { MarkdownMessage } from "@/components/MarkdownMessage";
 
 type QaRow = {
   id: string;
@@ -73,6 +74,7 @@ export default function CoursePlayer({
   const [aiQuotaExceeded, setAiQuotaExceeded] = useState(false);
   const [aiRemaining, setAiRemaining] = useState<number | null>(null);
   const [aiLimit, setAiLimit] = useState<number | null>(null);
+  const [copiedAiIdx, setCopiedAiIdx] = useState<number | null>(null);
 
   // Per-lesson Q&A state
   const [qaRows, setQaRows] = useState<QaRow[]>([]);
@@ -498,22 +500,51 @@ export default function CoursePlayer({
                         ))}
                       </div>
                     ) : (
-                      <div className="max-h-96 space-y-3 overflow-y-auto pr-1">
+                      <div className="max-h-[460px] space-y-3 overflow-y-auto pr-1">
                         {aiMessages.map((m, idx) => (
                           <div
                             key={idx}
-                            className={`rounded-2xl border p-3.5 text-sm leading-relaxed ${
+                            className={`rounded-2xl border p-4 text-sm leading-relaxed ${
                               m.role === "assistant"
                                 ? "border-[#00FF88]/30 bg-[#0B1F16] text-white/90"
                                 : "ml-8 border-white/15 bg-black/35 text-white/80"
                             }`}
                           >
-                            <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[#00FF88]">
-                              {m.role === "assistant" ? "🤖 AI Mentor" : "Kamu"}
-                            </p>
-                            <p className="whitespace-pre-wrap">{m.text}</p>
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                              <p className="font-mono text-[10px] uppercase tracking-wider text-[#00FF88]">
+                                {m.role === "assistant" ? "🤖 AI Mentor" : "Kamu"}
+                              </p>
+                              {m.role === "assistant" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(m.text);
+                                    setCopiedAiIdx(idx);
+                                    setTimeout(() => setCopiedAiIdx((prev) => (prev === idx ? null : prev)), 1800);
+                                  }}
+                                  className="rounded-md border border-white/10 bg-black/30 px-2 py-0.5 font-mono text-[10px] text-white/60 transition hover:border-[#00FF88]/40 hover:text-[#00FF88]"
+                                >
+                                  {copiedAiIdx === idx ? "Tersalin ✓" : "Salin"}
+                                </button>
+                              ) : null}
+                            </div>
+                            {m.role === "assistant" ? (
+                              <MarkdownMessage content={m.text} />
+                            ) : (
+                              <p className="whitespace-pre-wrap">{m.text}</p>
+                            )}
                           </div>
                         ))}
+                        {aiSending ? (
+                          <div className="rounded-2xl border border-[#00FF88]/20 bg-[#0B1F16]/70 p-4">
+                            <p className="font-mono text-[10px] uppercase tracking-wider text-[#00FF88]">
+                              🤖 AI Mentor
+                            </p>
+                            <p className="mt-1.5 animate-pulse font-mono text-xs text-white/60">
+                              Sedang merangkum jawaban dari materi episode ini...
+                            </p>
+                          </div>
+                        ) : null}
                       </div>
                     )}
 
