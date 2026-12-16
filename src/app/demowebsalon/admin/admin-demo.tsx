@@ -79,7 +79,7 @@ export default function AdminDemo() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [settings, setSettings] = useState({
     name: "Aurelia",
-    phone: "6281234567890",
+    phone: "62895335137700",
     open: "09.00",
     close: "20.00",
     breakStart: "12.30",

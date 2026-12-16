@@ -58,7 +58,7 @@ export default function SalonDemo() {
     name: "Aurelia",
     area: "Kelapa Gading, Jakarta",
     address: "Jl. Boulevard Raya Blok QA3 No. 18",
-    phone: "6281234567890",
+    phone: "62895335137700",
     ig: "@aureliabeauty.jkt",
   });
   const [draft, setDraft] = useState(salon);
