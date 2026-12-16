@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { admin } from "@/lib/supabase/server";
 import { isAdminRequest } from "@/lib/admin-session";
+import { appUrl, sendQaReplyEmail } from "@/lib/email";
 
 export async function GET(req: NextRequest) {
   if (!(await isAdminRequest(req))) {
@@ -72,6 +73,31 @@ export async function POST(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
     await admin.from("lesson_discussions").update({ is_resolved: true }).eq("id", parentId);
+
+    // Non-blocking auto-email notification to the asking member
+    try {
+      const [{ data: parent }, { data: cls }, { data: lesson }] = await Promise.all([
+        admin.from("lesson_discussions").select("author_email,author_name").eq("id", parentId).maybeSingle(),
+        admin.from("classes").select("slug,title").eq("id", classId).maybeSingle(),
+        admin.from("lessons").select("title").eq("id", lessonId).maybeSingle(),
+      ]);
+      if (parent?.author_email && parent.author_email !== "admin@xindelabs.web.id") {
+        const courseUrl = cls?.slug
+          ? `${appUrl()}/learn/course/${encodeURIComponent(cls.slug)}`
+          : `${appUrl()}/learn/dashboard`;
+        await sendQaReplyEmail({
+          to: parent.author_email,
+          memberName: parent.author_name || undefined,
+          classTitle: cls?.title || "Kelas XindeLabs",
+          lessonTitle: lesson?.title || "Materi",
+          answer: text,
+          courseUrl,
+        });
+      }
+    } catch {
+      // Never fail the reply if email notification fails
+    }
+
     return NextResponse.json({ data }, { status: 201 });
   }
 

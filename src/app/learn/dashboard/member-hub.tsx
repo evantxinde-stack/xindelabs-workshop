@@ -22,6 +22,7 @@ import {
   type MemberOnboardingProfile,
   type PromptVaultItem,
 } from "@/lib/learning-paths";
+import type { LeaderboardEntry, MemberLevelInfo } from "@/lib/gamification";
 
 type TabKey = "community" | "classroom" | "resources" | "about";
 
@@ -68,7 +69,13 @@ type Props = {
   billingState: string;
   renewal: { state: string; daysLeft?: number | null };
   vip: { month_label: string; total_slots: number; remaining_slots: number } | null;
-  activeClasses: (ClassRow & { progress: number; totalLessons: number })[];
+  activeClasses: (ClassRow & {
+    progress: number;
+    totalLessons: number;
+    doneLessons?: number;
+    nextEpisodeNumber?: number;
+    nextEpisodeTitle?: string;
+  })[];
   lockedClasses: ClassRow[];
   lockedLessonsByClass?: Record<string, { id: string; title: string; sort_order?: number }[]>;
   courseResources: CourseResourceLink[];
@@ -84,8 +91,68 @@ type Props = {
   learningPaths?: LearningPath[];
   promptVault?: PromptVaultItem[];
   initialOnboarding?: MemberOnboardingProfile | null;
+  myLevel?: MemberLevelInfo;
+  leaderboard?: LeaderboardEntry[];
   accountMenu?: ReactNode;
 };
+
+function NetflixShelf({
+  title,
+  subtitle,
+  badge,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  children: ReactNode;
+}) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  function scrollByDir(dir: -1 | 1) {
+    scrollerRef.current?.scrollBy({ left: dir * 360, behavior: "smooth" });
+  }
+  return (
+    <section className="space-y-3.5">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold tracking-tight text-white sm:text-xl">{title}</h2>
+            {badge ? (
+              <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2 py-0.5 font-mono text-[10px] text-[#00FF88]">
+                {badge}
+              </span>
+            ) : null}
+          </div>
+          {subtitle ? <p className="mt-0.5 text-xs text-white/45">{subtitle}</p> : null}
+        </div>
+        <div className="hidden items-center gap-1.5 sm:flex">
+          <button
+            type="button"
+            onClick={() => scrollByDir(-1)}
+            aria-label={`Geser kiri ${title}`}
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0A140E] text-sm text-white/70 transition hover:border-[#00FF88]/60 hover:text-[#00FF88]"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollByDir(1)}
+            aria-label={`Geser kanan ${title}`}
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0A140E] text-sm text-white/70 transition hover:border-[#00FF88]/60 hover:text-[#00FF88]"
+          >
+            ›
+          </button>
+        </div>
+      </div>
+      <div
+        ref={scrollerRef}
+        className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "community", label: "Community" },
@@ -138,6 +205,8 @@ export default function MemberHub({
   learningPaths = [],
   promptVault = [],
   initialOnboarding = null,
+  myLevel,
+  leaderboard = [],
   accountMenu,
 }: Props) {
   const [tab, setTab] = useState<TabKey>(initialTab);
@@ -860,74 +929,143 @@ export default function MemberHub({
           </div>
         ) : null}
 
-        {/* ===================== TAB: CLASSROOM ===================== */}
+        {/* ===================== TAB: CLASSROOM (NETFLIX STYLE) ===================== */}
         {tab === "classroom" ? (
-          <div className="space-y-8">
-            {/* Learning Paths Switcher & Track Banner */}
-            {learningPaths.length > 0 && !q ? (
-              <section className="rounded-3xl border border-[#163020] bg-[#0A140E] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                      // learning path · jalur belajar
-                    </p>
-                    <h2 className="mt-1 text-lg font-bold text-white">
-                      {activeLearningPath
-                        ? activeLearningPath.title
-                        : "Semua Jalur Belajar XindeLabs"}
-                    </h2>
-                    {activeLearningPath?.subtitle ? (
-                      <p className="mt-1 max-w-2xl text-xs leading-relaxed text-white/55">
-                        {activeLearningPath.subtitle}
+          <div className="space-y-9">
+            {/* Netflix Cinematic Hero Billboard */}
+            {!q ? (() => {
+              const inProgress = activeClasses.find((c) => c.progress > 0 && c.progress < 100);
+              const heroClass = inProgress || activeClasses[0] || null;
+              if (!heroClass) return null;
+              const isWs = heroClass.product_type === "workshop";
+              const heroHref = isWs
+                ? `/learn/workshop/${heroClass.slug}`
+                : `/learn/course/${heroClass.slug}`;
+              const heroCover =
+                typeof heroClass.cover_image === "string" && heroClass.cover_image.trim()
+                  ? heroClass.cover_image.trim()
+                  : null;
+              const epNum = heroClass.nextEpisodeNumber ?? 1;
+              return (
+                <section className="relative overflow-hidden rounded-3xl border border-[#00FF88]/25 bg-[#06140D] shadow-2xl">
+                  {heroCover ? (
+                    <img
+                      src={heroCover}
+                      alt={heroClass.title}
+                      className="absolute inset-0 h-full w-full object-cover opacity-40"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_75%_25%,rgba(0,255,136,0.22),transparent_60%)]" />
+                  )}
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#04110D] via-[#04110D]/88 to-[#04110D]/30" />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#04110D] via-transparent to-transparent" />
+
+                  <div className="relative z-10 max-w-2xl p-6 sm:p-10">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00FF88] px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#050A07]">
+                        ● {heroClass.progress > 0 && heroClass.progress < 100 ? "LANJUTKAN MENONTON" : "ORIGINAL SERIES"}
+                      </span>
+                      {heroClass.totalLessons > 0 ? (
+                        <span className="rounded-full border border-white/15 bg-black/45 px-3 py-1 font-mono text-[10px] text-white/75 backdrop-blur">
+                          EP {String(epNum).padStart(2, "0")} / {String(heroClass.totalLessons).padStart(2, "0")} · {heroClass.progress}%
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
+                      {heroClass.title}
+                    </h1>
+
+                    {heroClass.nextEpisodeTitle ? (
+                      <p className="mt-2 font-mono text-xs text-[#00FF88]">
+                        Berikutnya: EP {String(epNum).padStart(2, "0")} — {heroClass.nextEpisodeTitle}
                       </p>
                     ) : null}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOnboardingOpen(true)}
-                    className="rounded-xl border border-white/15 px-3 py-1.5 font-mono text-[11px] text-white/65 transition hover:border-[#00FF88]/50 hover:text-[#00FF88]"
-                  >
-                    {onboarding
-                      ? `Track: ${onboarding.audience === "builder" ? "AI Builder" : "Business Owner"} · Ubah`
-                      : "Pilih Jalur Belajar"}
-                  </button>
-                </div>
 
-                <div className="mt-4 flex flex-wrap gap-2">
+                    {heroClass.description ? (
+                      <p className="mt-3 line-clamp-2 max-w-xl text-sm leading-relaxed text-white/70">
+                        {heroClass.description}
+                      </p>
+                    ) : null}
+
+                    {heroClass.totalLessons > 0 ? (
+                      <div className="mt-4 max-w-sm">
+                        <div className="h-1.5 rounded-full bg-white/15">
+                          <div
+                            className="h-1.5 rounded-full bg-[#00FF88] transition-all"
+                            style={{ width: `${heroClass.progress}%` }}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <div className="mt-6 flex flex-wrap items-center gap-3">
+                      <Link
+                        href={heroHref}
+                        className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-extrabold text-[#050A07] shadow-lg transition hover:scale-[1.02] hover:bg-[#00FF88]"
+                      >
+                        <span>▶</span>
+                        <span>
+                          {heroClass.progress > 0 && heroClass.progress < 100
+                            ? `Lanjutkan Episode ${epNum}`
+                            : isWs
+                              ? "Masuk Workshop"
+                              : "Mulai Menonton"}
+                        </span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setOnboardingOpen(true)}
+                        className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-xs font-semibold text-white backdrop-blur transition hover:border-[#00FF88]/50 hover:bg-white/15"
+                      >
+                        <span>
+                          {onboarding
+                            ? `Track: ${onboarding.audience === "builder" ? "AI Builder" : "Business Owner"}`
+                            : "Pilih Jalur Belajar"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              );
+            })() : null}
+
+            {/* Compact Track Filter Pills */}
+            {learningPaths.length > 0 && !q ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPathId("all")}
+                  className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] transition ${
+                    selectedPathId === "all"
+                      ? "bg-[#00FF88] font-bold text-[#050A07]"
+                      : "border border-white/15 bg-[#0A140E] text-white/65 hover:text-white"
+                  }`}
+                >
+                  Semua Series
+                </button>
+                {learningPaths.map((lp) => (
                   <button
+                    key={lp.id}
                     type="button"
-                    onClick={() => setSelectedPathId("all")}
+                    onClick={() => setSelectedPathId(lp.id)}
                     className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] transition ${
-                      selectedPathId === "all"
+                      selectedPathId === lp.id
                         ? "bg-[#00FF88] font-bold text-[#050A07]"
-                        : "border border-white/15 text-white/60 hover:text-white"
+                        : "border border-white/15 bg-[#0A140E] text-white/65 hover:text-white"
                     }`}
                   >
-                    Semua Kelas
+                    {lp.audience === "builder" ? "⚡ " : "🚀 "}
+                    {lp.title}
                   </button>
-                  {learningPaths.map((lp) => (
-                    <button
-                      key={lp.id}
-                      type="button"
-                      onClick={() => setSelectedPathId(lp.id)}
-                      className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] transition ${
-                        selectedPathId === lp.id
-                          ? "bg-[#00FF88] font-bold text-[#050A07]"
-                          : "border border-white/15 text-white/60 hover:text-white"
-                      }`}
-                    >
-                      {lp.audience === "builder" ? "⚡ " : "🚀 "}
-                      {lp.title}
-                    </button>
-                  ))}
-                  <Link
-                    href="/learn/pricing"
-                    className="ml-auto rounded-full border border-[#00FF88]/35 bg-[#00FF88]/10 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-[#050A07]"
-                  >
-                    Upgrade Inner Circle →
-                  </Link>
-                </div>
-              </section>
+                ))}
+                <Link
+                  href="/learn/pricing"
+                  className="ml-auto rounded-full border border-[#00FF88]/35 bg-[#00FF88]/10 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-[#00FF88] hover:bg-[#00FF88] hover:text-[#050A07]"
+                >
+                  Upgrade Inner Circle →
+                </Link>
+              </div>
             ) : null}
 
             {vip && !q ? (
@@ -968,17 +1106,15 @@ export default function MemberHub({
               </div>
             ) : null}
 
-            <section>
-              <div className="flex items-baseline justify-between gap-4">
-                <h2 className="text-xl font-bold text-white sm:text-2xl">Kelas &amp; Workshop Aktif</h2>
-                <span className="font-mono text-xs text-white/45">
-                  {pathAwareActiveClasses.length} kelas dimiliki
-                </span>
-              </div>
-
-              {pathAwareActiveClasses.length > 0 ? (
-                <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-                  {pathAwareActiveClasses.map((x) => {
+            {/* Shelf 1: Lanjutkan Menonton (Continue Watching) */}
+            {!q && activeClasses.some((c) => c.progress > 0 && c.progress < 100) ? (
+              <NetflixShelf
+                title="Lanjutkan Menonton"
+                subtitle="Langsung lanjut dari episode terakhir yang kamu tonton"
+              >
+                {activeClasses
+                  .filter((c) => c.progress > 0 && c.progress < 100)
+                  .map((x) => {
                     const isWorkshop = x.product_type === "workshop";
                     const href = isWorkshop ? `/learn/workshop/${x.slug}` : `/learn/course/${x.slug}`;
                     const cover =
@@ -986,9 +1122,10 @@ export default function MemberHub({
                         ? x.cover_image.trim()
                         : null;
                     return (
-                      <article
-                        key={x.id}
-                        className="group flex flex-col overflow-hidden rounded-3xl border border-[#00FF88]/25 bg-[#0B1F16] transition hover:border-[#00FF88]/60 hover:shadow-[0_0_40px_-14px_rgba(0,255,136,0.35)]"
+                      <Link
+                        key={`cw-${x.id}`}
+                        href={href}
+                        className="group relative flex w-[290px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-[#00FF88]/25 bg-[#0B1F16] transition duration-300 hover:scale-[1.03] hover:border-[#00FF88] sm:w-[320px]"
                       >
                         <div className="relative aspect-video overflow-hidden bg-[#06140D]">
                           {cover ? (
@@ -996,112 +1133,167 @@ export default function MemberHub({
                               src={cover}
                               alt={x.title}
                               loading="lazy"
-                              className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                              className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                             />
                           ) : (
-                            <div className="grid h-full w-full place-items-center bg-[radial-gradient(circle_at_30%_20%,rgba(0,255,136,0.2),transparent_60%)]">
-                              <span className="font-mono text-[11px] uppercase tracking-[0.28em] text-[#00FF88]/45">
-                                {isWorkshop ? "workshop" : "classroom"}
+                            <div className="grid h-full w-full place-items-center bg-[radial-gradient(circle_at_30%_20%,rgba(0,255,136,0.22),transparent_60%)]">
+                              <span className="font-mono text-[10px] uppercase tracking-[0.28em] text-[#00FF88]/50">
+                                series
                               </span>
                             </div>
                           )}
-                          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B1F16] via-[#0B1F16]/20 to-transparent" />
-                          <span className="absolute left-3 top-3 rounded-full border border-[#00FF88]/50 bg-[#050A07]/75 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#00FF88] backdrop-blur">
-                            AKTIF
-                          </span>
-                        </div>
-
-                        <div className="flex flex-1 flex-col p-5">
-                          <h3 className="text-lg font-bold leading-snug text-white">{x.title}</h3>
-                          {x.description ? (
-                            <p className="mt-2 line-clamp-2 text-sm text-white/55">{x.description}</p>
-                          ) : null}
-
-                          <div className="mt-auto pt-5">
-                            <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] text-white/50">
-                              <span>Progress</span>
-                              <span className="text-[#00FF88]">{x.progress}%</span>
-                            </div>
-                            <div className="h-2 rounded-full bg-white/10">
-                              <div
-                                className="h-2 rounded-full bg-[#00FF88] transition-all"
-                                style={{ width: `${x.progress}%` }}
-                              />
-                            </div>
-                            <Link
-                              href={href}
-                              className="mt-4 inline-flex w-full items-center justify-center rounded-xl bg-[#00FF88] px-4 py-2.5 text-sm font-bold text-[#050A07] transition hover:bg-[#5cffb3]"
-                            >
-                              {isWorkshop ? "Masuk Workshop →" : "Lanjut Belajar →"}
-                            </Link>
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition group-hover:opacity-100">
+                            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#00FF88] text-lg font-bold text-[#050A07] shadow-xl">
+                              ▶
+                            </span>
+                          </div>
+                          {/* Netflix-style bottom progress bar on thumbnail */}
+                          <div className="absolute inset-x-0 bottom-0 h-1 bg-white/20">
+                            <div className="h-1 bg-[#00FF88]" style={{ width: `${x.progress}%` }} />
                           </div>
                         </div>
-                      </article>
+                        <div className="p-3.5">
+                          <p className="truncate text-sm font-bold text-white">{x.title}</p>
+                          <p className="mt-1 truncate font-mono text-[11px] text-[#00FF88]">
+                            EP {String(x.nextEpisodeNumber ?? 1).padStart(2, "0")} · {x.progress}% selesai
+                          </p>
+                        </div>
+                      </Link>
                     );
                   })}
-                </div>
-              ) : (
-                <div className="mt-5 rounded-2xl border border-white/10 bg-[#0A140E] p-6 text-center">
-                  <p className="text-sm text-white/60">
-                    {q
-                      ? "Tidak ada kelas aktif yang cocok dengan pencarianmu."
-                      : "Belum ada kelas aktif di akun kamu. Kamu tetap bisa berdiskusi di "}
-                    {!q ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => switchTab("community")}
-                          className="font-semibold text-[#00FF88] underline underline-offset-4"
-                        >
-                          Connect Circle
-                        </button>{" "}
-                        atau pilih kelas di bawah.
-                      </>
-                    ) : null}
-                  </p>
-                </div>
-              )}
-            </section>
+              </NetflixShelf>
+            ) : null}
 
-            {pathAwareLockedClasses.length > 0 ? (
-              <section>
-                <h2 className="text-xl font-bold text-white sm:text-2xl">Kelas &amp; Program Lainnya</h2>
-                <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-                  {pathAwareLockedClasses.map((x) => {
-                    const vipClass =
-                      String(`${x.slug} ${x.product_type}`).toLowerCase().includes("vip") ||
-                      String(`${x.slug} ${x.product_type}`).toLowerCase().includes("mentoring");
-                    const freeWorkshop = x.product_type === "workshop" && Number(x.price) === 0;
-                    return vipClass ? (
-                      <article
-                        key={x.id}
-                        className="flex flex-col rounded-3xl border border-white/10 bg-[#0B1F16] p-5"
-                      >
-                        <span className="font-mono text-[10px] uppercase tracking-wider text-amber-300/80">
-                          🔒 SLOT TERSEDIA · AKSES VIP TERPISAH
+            {/* Shelf 2: Semua Series & Kelas Aktif */}
+            {pathAwareActiveClasses.length > 0 ? (
+              <NetflixShelf
+                title={activeLearningPath ? activeLearningPath.title : "Series & Kelas Aktif Kamu"}
+                badge={`${pathAwareActiveClasses.length} series`}
+                subtitle={activeLearningPath?.subtitle || "Klik kartu untuk langsung masuk ke Theater Player"}
+              >
+                {pathAwareActiveClasses.map((x) => {
+                  const isWorkshop = x.product_type === "workshop";
+                  const href = isWorkshop ? `/learn/workshop/${x.slug}` : `/learn/course/${x.slug}`;
+                  const cover =
+                    typeof x.cover_image === "string" && x.cover_image.trim()
+                      ? x.cover_image.trim()
+                      : null;
+                  return (
+                    <Link
+                      key={x.id}
+                      href={href}
+                      className="group relative flex w-[290px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-[#00FF88]/20 bg-[#0B1F16] transition duration-300 hover:scale-[1.03] hover:border-[#00FF88] hover:shadow-[0_12px_40px_-14px_rgba(0,255,136,0.4)] sm:w-[320px]"
+                    >
+                      <div className="relative aspect-video overflow-hidden bg-[#06140D]">
+                        {cover ? (
+                          <img
+                            src={cover}
+                            alt={x.title}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="grid h-full w-full place-items-center bg-[radial-gradient(circle_at_30%_20%,rgba(0,255,136,0.2),transparent_60%)]">
+                            <span className="font-mono text-[11px] uppercase tracking-[0.28em] text-[#00FF88]/45">
+                              {isWorkshop ? "workshop" : "series"}
+                            </span>
+                          </div>
+                        )}
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0B1F16] via-transparent to-transparent" />
+                        <span className="absolute left-3 top-3 rounded-full border border-[#00FF88]/50 bg-[#050A07]/80 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#00FF88] backdrop-blur">
+                          {x.progress === 100 ? "✓ SELESAI" : `${x.totalLessons} EP`}
                         </span>
-                        <h3 className="mt-3 text-xl font-bold text-white">{x.title}</h3>
-                        <p className="mt-2 text-sm text-white/55">
-                          Lifetime member dapat melihat slot, tetapi join hanya dengan entitlement VIP.
-                        </p>
-                        <a href="/learn/vip" className="mt-auto inline-block pt-5">
-                          <span className="inline-block rounded-xl border border-[#00FF88]/50 px-4 py-2 text-sm font-semibold text-[#00FF88] hover:bg-[#00FF88]/10">
-                            Lihat slot VIP →
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition group-hover:opacity-100">
+                          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-lg font-bold text-[#050A07] shadow-xl group-hover:bg-[#00FF88]">
+                            ▶
                           </span>
-                        </a>
-                      </article>
-                    ) : freeWorkshop ? (
-                      <ProductCard key={x.id} item={x} />
-                    ) : (
-                      <QuickUpsellModal
-                        key={x.id}
-                        item={x}
-                        lessons={lockedLessonsByClass[x.id] ?? []}
-                      />
-                    );
-                  })}
-                </div>
-              </section>
+                        </div>
+                        <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15">
+                          <div className="h-1 bg-[#00FF88]" style={{ width: `${x.progress}%` }} />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-1 flex-col p-4">
+                        <h3 className="line-clamp-1 text-base font-bold text-white">{x.title}</h3>
+                        {x.description ? (
+                          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-white/55">
+                            {x.description}
+                          </p>
+                        ) : null}
+                        <div className="mt-auto flex items-center justify-between pt-3 font-mono text-[11px]">
+                          <span className="text-white/45">Progress {x.progress}%</span>
+                          <span className="font-semibold text-[#00FF88]">
+                            {isWorkshop ? "Buka →" : "Tonton →"}
+                          </span>
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </NetflixShelf>
+            ) : (
+              <div className="rounded-2xl border border-white/10 bg-[#0A140E] p-6 text-center">
+                <p className="text-sm text-white/60">
+                  {q
+                    ? "Tidak ada series aktif yang cocok dengan pencarianmu."
+                    : "Belum ada kelas aktif di akun kamu. Kamu tetap bisa berdiskusi di "}
+                  {!q ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => switchTab("community")}
+                        className="font-semibold text-[#00FF88] underline underline-offset-4"
+                      >
+                        Connect Circle
+                      </button>{" "}
+                      atau buka series di bawah.
+                    </>
+                  ) : null}
+                </p>
+              </div>
+            )}
+
+            {/* Shelf 3: Rekomendasi untuk Dibuka (Locked Series) */}
+            {pathAwareLockedClasses.length > 0 ? (
+              <NetflixShelf
+                title="Rekomendasi untuk Dibuka"
+                badge="Harga Member"
+                subtitle="Klik kartu untuk melihat trailer, daftar episode, dan harga khusus member"
+              >
+                {pathAwareLockedClasses.map((x) => {
+                  const vipClass =
+                    String(`${x.slug} ${x.product_type}`).toLowerCase().includes("vip") ||
+                    String(`${x.slug} ${x.product_type}`).toLowerCase().includes("mentoring");
+                  const freeWorkshop = x.product_type === "workshop" && Number(x.price) === 0;
+                  return (
+                    <div key={x.id} className="w-[290px] shrink-0 snap-start sm:w-[320px]">
+                      {vipClass ? (
+                        <article className="flex h-full flex-col rounded-3xl border border-white/10 bg-[#0B1F16] p-5">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-amber-300/80">
+                            🔒 SLOT TERSEDIA · AKSES VIP TERPISAH
+                          </span>
+                          <h3 className="mt-3 text-xl font-bold text-white">{x.title}</h3>
+                          <p className="mt-2 text-sm text-white/55">
+                            Lifetime member dapat melihat slot, tetapi join hanya dengan entitlement VIP.
+                          </p>
+                          <a href="/learn/vip" className="mt-auto inline-block pt-5">
+                            <span className="inline-block rounded-xl border border-[#00FF88]/50 px-4 py-2 text-sm font-semibold text-[#00FF88] hover:bg-[#00FF88]/10">
+                              Lihat slot VIP →
+                            </span>
+                          </a>
+                        </article>
+                      ) : freeWorkshop ? (
+                        <ProductCard item={x} />
+                      ) : (
+                        <QuickUpsellModal
+                          item={x}
+                          lessons={lockedLessonsByClass[x.id] ?? []}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </NetflixShelf>
             ) : null}
           </div>
         ) : null}
@@ -1149,6 +1341,66 @@ export default function MemberHub({
                   );
                 })}
               </div>
+
+              {/* XP & Level Card */}
+              {myLevel ? (
+                <div className="mt-4 rounded-2xl border border-[#00FF88]/25 bg-[#0B1F16] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-bold text-[#00FF88]">
+                      Lv.{myLevel.level} · {myLevel.title}
+                    </span>
+                    <span className="font-mono text-[11px] text-white/60">{myLevel.xp} XP</span>
+                  </div>
+                  <div className="mt-2 h-1.5 rounded-full bg-white/10">
+                    <div
+                      className="h-1.5 rounded-full bg-[#00FF88] transition-all"
+                      style={{ width: `${myLevel.progressPct}%` }}
+                    />
+                  </div>
+                  <p className="mt-1.5 font-mono text-[10px] text-white/40">
+                    {myLevel.nextLevelXp
+                      ? `${Math.max(0, myLevel.nextLevelXp - myLevel.xp)} XP lagi ke Lv.${myLevel.level + 1}`
+                      : "Level Tertinggi Tercapai!"}
+                  </p>
+                </div>
+              ) : null}
+
+              {/* Top 10 Leaderboard */}
+              {leaderboard.length > 0 ? (
+                <div className="mt-4 rounded-2xl border border-white/10 bg-black/25 p-3.5">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#00FF88]">
+                    🏆 Leaderboard Top {leaderboard.length}
+                  </p>
+                  <ol className="mt-2.5 space-y-2">
+                    {leaderboard.slice(0, 10).map((entry, idx) => (
+                      <li
+                        key={entry.email}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`w-4 shrink-0 font-mono text-[10px] font-bold ${
+                              idx === 0
+                                ? "text-amber-300"
+                                : idx === 1
+                                  ? "text-white/80"
+                                  : idx === 2
+                                    ? "text-amber-500"
+                                    : "text-white/35"
+                            }`}
+                          >
+                            {idx + 1}.
+                          </span>
+                          <span className="truncate text-white/80">{entry.name}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] text-[#00FF88]">
+                          Lv.{entry.level} · {entry.xp}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ) : null}
             </aside>
 
             <div className="space-y-5">

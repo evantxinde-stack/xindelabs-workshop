@@ -202,6 +202,39 @@ export async function sendCertificateEmail(input: { to: string; subject: string;
   return sendViaResend(input.to, input.subject, input.html);
 }
 
+export async function sendQaReplyEmail(input: {
+  to: string;
+  memberName?: string;
+  classTitle: string;
+  lessonTitle: string;
+  answer: string;
+  courseUrl: string;
+}) {
+  if (!isValidEmail(input.to) || !process.env.RESEND_API_KEY) {
+    return { ok: false as const, error: "Skipped (invalid email or Resend not configured)" };
+  }
+  const name = htmlEscape(input.memberName || "Member");
+  const cls = htmlEscape(input.classTitle || "Kelas XindeLabs");
+  const lesson = htmlEscape(input.lessonTitle || "Materi");
+  const answerHtml = textToHtml(htmlEscape(input.answer));
+  const safeUrl = htmlEscape(input.courseUrl);
+  const subject = `Jawaban Admin untuk pertanyaanmu di ${input.classTitle}`;
+  const html = `
+    <div style="font-family:Inter,Arial,sans-serif;background:#050A07;color:#ffffff;padding:28px;border-radius:16px;max-width:560px;margin:0 auto;">
+      <p style="font-family:monospace;font-size:11px;letter-spacing:0.18em;color:#00FF88;text-transform:uppercase;margin:0;">// XINDELABS Q&amp;A UPDATE</p>
+      <h2 style="margin:12px 0 6px;font-size:20px;color:#ffffff;">Halo ${name}, pertanyaanmu sudah dijawab!</h2>
+      <p style="margin:0 0 16px;font-size:13px;color:#9CA3AF;">${cls} &rarr; ${lesson}</p>
+      <div style="background:#0B1F16;border:1px solid #163020;border-radius:12px;padding:16px;font-size:14px;line-height:1.6;color:#E5E7EB;">
+        ${answerHtml}
+      </div>
+      <p style="margin:20px 0 0;">
+        <a href="${safeUrl}" style="display:inline-block;background:#00FF88;color:#050A07;font-weight:700;text-decoration:none;padding:12px 20px;border-radius:10px;font-size:13px;">Lanjutkan Belajar &rarr;</a>
+      </p>
+    </div>
+  `;
+  return sendViaResend(input.to, subject, html);
+}
+
 function fail(id: string, attempts: number, error: string) {
   return admin
     .from("email_queue")

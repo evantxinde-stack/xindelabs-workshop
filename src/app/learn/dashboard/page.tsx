@@ -5,7 +5,8 @@ import { admin } from "@/lib/supabase/server";
 import { type ClassRow } from "../catalog";
 import { billingAccess, isAdminMember, ownsClass } from "../access";
 import { renewalWindow } from "@/lib/billing";
-import { doneLessonIds, progressPct } from "@/lib/learning";
+import { doneLessonIds, nextLesson, progressPct } from "@/lib/learning";
+import { computeLeaderboard, levelFromXp } from "@/lib/gamification";
 import { parseLessonContent } from "@/lib/lesson-content";
 import { mergeCommunityCircles, resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
 import { parseJsonValue } from "@/lib/content";
@@ -70,6 +71,11 @@ export default async function Dashboard({ searchParams }: Props) {
     circlesSettingRes,
     platformConfigRes,
     onboardingRes,
+    lbMembersRes,
+    lbProgressRes,
+    lbCertsRes,
+    lbPostsRes,
+    lbCommentsRes,
   ] = await Promise.all([
     userEmail
       ? admin.from("members").select("*").eq("email", userEmail).maybeSingle()
@@ -117,6 +123,11 @@ export default async function Dashboard({ searchParams }: Props) {
     admin.from("settings").select("value").eq("key", "community_circles").maybeSingle(),
     admin.from("settings").select("value").eq("key", "platform_learning_config").maybeSingle(),
     admin.from("settings").select("value").eq("key", "member_onboarding_profiles").maybeSingle(),
+    admin.from("members").select("email,name").limit(300),
+    admin.from("lesson_progress").select("email,completed").limit(1000),
+    admin.from("certificates").select("email").limit(500),
+    admin.from("community_posts").select("author_email,author_name").limit(500),
+    admin.from("community_comments").select("author_email,author_name").limit(1000),
   ]);
 
   const metaMap = (parseJsonValue(metaSettingRes?.data?.value) || {}) as Record<string, unknown>;
@@ -194,12 +205,29 @@ export default async function Dashboard({ searchParams }: Props) {
 
   const activeWithProgress = active.map((cls) => {
     const ls = (lessons ?? []).filter((l: any) => l.class_id === cls.id);
+    const doneIds = doneLessonIds(progressRows ?? [], cls.id);
+    const nextEp = nextLesson(ls, doneIds);
+    const nextIdx = nextEp ? ls.findIndex((l: any) => l.id === nextEp.id) : -1;
     return {
       ...cls,
-      progress: progressPct(ls, doneLessonIds(progressRows ?? [], cls.id)),
+      progress: progressPct(ls, doneIds),
       totalLessons: ls.length,
+      doneLessons: doneIds.length,
+      nextEpisodeNumber: nextIdx >= 0 ? nextIdx + 1 : Math.max(1, ls.length),
+      nextEpisodeTitle: nextEp?.title || ls[0]?.title || "",
     };
   });
+
+  const lb = computeLeaderboard({
+    members: lbMembersRes.data ?? [],
+    progress: lbProgressRes.data ?? [],
+    certificates: lbCertsRes.data ?? [],
+    posts: lbPostsRes.error ? [] : (lbPostsRes.data ?? []),
+    comments: lbCommentsRes.error ? [] : (lbCommentsRes.data ?? []),
+    limit: 10,
+  });
+  const myLbEntry = lb.byEmail.get(email);
+  const myLevel = levelFromXp(myLbEntry?.xp ?? 0);
 
   const allClassById = new Map(allClasses.map((c) => [c.id, c]));
   const allClassBySlug = new Map(allClasses.map((c) => [c.slug, c]));
@@ -307,6 +335,8 @@ export default async function Dashboard({ searchParams }: Props) {
         learningPaths={platformConfig.learning_paths}
         promptVault={platformConfig.prompt_vault}
         initialOnboarding={onboardingProfile}
+        myLevel={myLevel}
+        leaderboard={lb.top}
         accountMenu={
           <MemberAccountMenu
             memberName={memberName}
