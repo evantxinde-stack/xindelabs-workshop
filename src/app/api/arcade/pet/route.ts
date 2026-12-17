@@ -304,7 +304,7 @@ export async function POST(req: NextRequest) {
     const food = PET_FOOD_CATALOG.find((f) => f.id === foodId);
     if (!food) return NextResponse.json({ error: "Makanan tidak ditemukan." }, { status: 404 });
     if (current.coins < food.cost) {
-      return NextResponse.json({ error: "XindeCoin belum cukup. Main mini-game dulu ya!" }, { status: 400 });
+      return NextResponse.json({ error: "XCoin belum cukup. Main mini-game dulu ya!" }, { status: 400 });
     }
 
     const xpEarned = Math.round(food.xpGain * (1 + (speciesDef.xpBonusPct ?? 0) / 100));
@@ -343,7 +343,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Aksesoris ini sudah kamu miliki." }, { status: 400 });
     }
     if (current.coins < acc.cost) {
-      return NextResponse.json({ error: "XindeCoin belum cukup." }, { status: 400 });
+      return NextResponse.json({ error: "XCoin belum cukup." }, { status: 400 });
     }
 
     const filteredEquipped = current.equippedAccessories.filter((id) => {
@@ -404,7 +404,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ profile: current, module: mod, alreadyUnlocked: true });
     }
     if (current.coins < mod.cost) {
-      return NextResponse.json({ error: "XindeCoin belum cukup. Main mini-game lagi yuk!" }, { status: 400 });
+      return NextResponse.json({ error: "XCoin belum cukup. Main mini-game lagi yuk!" }, { status: 400 });
     }
 
     const xpEarned = Math.round(80 * (1 + (speciesDef.xpBonusPct ?? 0) / 100));

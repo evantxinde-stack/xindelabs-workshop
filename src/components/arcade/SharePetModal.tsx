@@ -27,7 +27,7 @@ export function SharePetModal({
   const sp = getSpeciesDef(profile.species);
   const refCode = profile.referralCode || "XINDE";
   const shareUrl = `https://xindelabs.web.id/play?ref=${encodeURIComponent(refCode)}`;
-  const shareText = `Aku baru adopsi Cyber ${sp.name} "${profile.petName}" (Lv.${lv.level} · ${stage.title}) di XindeLabs Cyber Pets! Main mini-game bareng & tukar koin jadi modul AI gratis. Pakai link-ku biar dapat bonus +${REFERRAL_REWARD_INVITEE} XindeCoin awal: ${shareUrl}`;
+  const shareText = `Aku baru adopsi Cyber ${sp.name} "${profile.petName}" (Lv.${lv.level} · ${stage.title}) di XindeLabs Cyber Pets! Main mini-game bareng & tukar koin jadi modul AI gratis. Pakai link-ku biar dapat bonus +${REFERRAL_REWARD_INVITEE} XCoin awal: ${shareUrl}`;
 
   async function copyReferralLink() {
     try {
@@ -145,7 +145,7 @@ export function SharePetModal({
 
     ctx.fillStyle = "rgba(255,255,255,0.6)";
     ctx.font = "28px monospace";
-    ctx.fillText(`Bonus +${REFERRAL_REWARD_INVITEE} XindeCoin lewat link ini!`, 540, 1790);
+    ctx.fillText(`Bonus +${REFERRAL_REWARD_INVITEE} XCoin lewat link ini!`, 540, 1790);
 
     return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
   }
@@ -217,7 +217,7 @@ export function SharePetModal({
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-              // undang teman · dapat +{REFERRAL_REWARD_INVITER} xindecoin
+              // undang teman · dapat +{REFERRAL_REWARD_INVITER} xcoin
             </p>
             <h3 className="mt-1 text-xl font-black text-white">Share Cyber Pet &amp; Dapat Koin!</h3>
           </div>
@@ -241,7 +241,7 @@ export function SharePetModal({
           </div>
           <p className="mt-1 text-white/75">
             Setiap teman yang adopsi Cyber Pet lewat link-mu, kamu otomatis dapat{" "}
-            <strong className="text-[#00FF88]">+{REFERRAL_REWARD_INVITER} XindeCoin</strong> &amp; temanmu dapat bonus{" "}
+            <strong className="text-[#00FF88]">+{REFERRAL_REWARD_INVITER} XCoin</strong> &amp; temanmu dapat bonus{" "}
             <strong className="text-amber-300">+{REFERRAL_REWARD_INVITEE} Koin</strong>!
           </p>
         </div>

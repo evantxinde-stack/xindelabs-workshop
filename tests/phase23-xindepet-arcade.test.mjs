@@ -140,20 +140,27 @@ test("Phase 23: XindePet routes, reborn action, lead dedupe, and Admin Arcade ex
   const playClient = fs.readFileSync(path.join(root, "src/app/play/play-client.tsx"), "utf8");
   assert.match(playClient, /WebtoonIntro/);
   assert.match(playClient, /playPetVoice/);
-  assert.match(playClient, /RiggedPetAvatar/);
+  assert.match(playClient, /LiveMeshPetAvatar/);
   assert.match(playClient, /SharePetModal/);
   assert.match(playClient, /PetTutorialOverlay/);
+  assert.match(playClient, /XCoin/);
+  assert.doesNotMatch(playClient, /XindeCoin/);
   assert.doesNotMatch(playClient, /📖 Story/);
   assert.doesNotMatch(playClient, /📖 Prolog/);
 
-  const rigged = fs.readFileSync(
-    path.join(root, "src/components/arcade/RiggedPetAvatar.tsx"),
+  const cyberDash = fs.readFileSync(
+    path.join(root, "src/components/arcade/CyberDashGame.tsx"),
     "utf8",
   );
-  assert.match(rigged, /rigTailWag/);
-  assert.match(rigged, /rigEarExcitedL/);
-  assert.match(rigged, /rigLegKickA/);
-  assert.match(rigged, /rigBlink/);
+  assert.match(cyberDash, /from "three"/);
+  assert.match(cyberDash, /WebGLRenderer/);
+
+  const aiArena = fs.readFileSync(
+    path.join(root, "src/components/arcade/AiArenaGame.tsx"),
+    "utf8",
+  );
+  assert.match(aiArena, /from "three"/);
+  assert.match(aiArena, /SKILL_POOL/);
 
   const shareModal = fs.readFileSync(
     path.join(root, "src/components/arcade/SharePetModal.tsx"),
@@ -161,4 +168,5 @@ test("Phase 23: XindePet routes, reborn action, lead dedupe, and Admin Arcade ex
   );
   assert.match(shareModal, /IG Story \(9:16\)/);
   assert.match(shareModal, /TikTok Story/);
+  assert.match(shareModal, /XCoin/);
 });

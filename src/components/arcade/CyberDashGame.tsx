@@ -1,252 +1,572 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { PetSpecies } from "@/lib/xindepet";
+import * as THREE from "three";
+import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playGameSound } from "@/components/CelebrationOverlay";
 
-type Obstacle = {
+type EntityKind = "coin" | "shield" | "low_barrier" | "laser_gate" | "cyber_train";
+
+type WorldEntity = {
+  kind: EntityKind;
   lane: number; // 0, 1, 2
-  y: number;
-  kind: "coin" | "hazard" | "shield";
-  label?: string;
+  mesh: THREE.Object3D;
+  collected?: boolean;
 };
 
-const HAZARDS = ["Deadline", "Lembur", "Tugas Manual", "Bug Prod"];
+type BurstParticle = {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+};
+
+const LANE_X = [-2.6, 0, 2.6];
 
 export function CyberDashGame({
   petName,
   species,
+  stage = 1,
   eventMultiplier = 1,
   onFinish,
   onCancel,
 }: {
   petName: string;
   species: PetSpecies;
+  stage?: 1 | 2 | 3 | number;
   eventMultiplier?: number;
   onFinish: (result: { score: number; rawCoins: number }) => void;
   onCancel: () => void;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const laneRef = useRef(1);
+  const mountRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<{
+    moveLane: (delta: -1 | 1) => void;
+    jump: () => void;
+    slide: () => void;
+  }>({
+    moveLane: () => {},
+    jump: () => {},
+    slide: () => {},
+  });
+
   const [phase, setPhase] = useState<"ready" | "playing" | "ended">("ready");
-  const [hud, setHud] = useState({ coins: 0, score: 0, shield: false, speed: 1 });
-
-  const playerColor =
-    species === "naga" || species === "ular" || species === "tikus"
-      ? "#00FF88"
-      : species === "macan" || species === "ayam" || species === "babi"
-        ? "#FACC15"
-        : "#38BDF8";
-
-  function moveLane(delta: -1 | 1) {
-    laneRef.current = Math.max(0, Math.min(2, laneRef.current + delta));
-  }
+  const [hud, setHud] = useState({ coins: 0, score: 0, shield: false, speed: 1, combo: 0 });
 
   useEffect(() => {
     if (phase !== "playing") return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    const container = mountRef.current;
+    if (!container) return;
 
-    const W = 540;
-    const H = 440;
-    const laneCenters = [W * 0.22, W * 0.5, W * 0.78];
-    const playerY = H - 78;
+    // 1. Setup Three.js 3D Scene, Camera & Renderer
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x040b08);
+    scene.fog = new THREE.FogExp2(0x040b08, 0.022);
 
-    laneRef.current = 1;
-    let renderX = laneCenters[1];
+    const width = container.clientWidth || 640;
+    const height = container.clientHeight || 420;
+    const camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 140);
+    camera.position.set(0, 4.4, 7.6);
+    camera.lookAt(0, 1.4, -10);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
+
+    // 2. Cyber Neon Lighting
+    const ambient = new THREE.AmbientLight(0x88ffbb, 0.85);
+    scene.add(ambient);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(6, 14, 8);
+    scene.add(dirLight);
+    const neonLight = new THREE.PointLight(0x00ff88, 3.2, 26);
+    neonLight.position.set(0, 3.2, 2);
+    scene.add(neonLight);
+
+    // 3. 3D Cyber Highway + Glowing Lane Rails
+    const roadGeo = new THREE.PlaneGeometry(10.5, 160);
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: 0x07150f,
+      roughness: 0.7,
+      metalness: 0.35,
+    });
+    const road = new THREE.Mesh(roadGeo, roadMat);
+    road.rotation.x = -Math.PI / 2;
+    road.position.z = -62;
+    scene.add(road);
+
+    // Lane divider glowing lines
+    const railMat = new THREE.MeshBasicMaterial({ color: 0x00ff88 });
+    [-4.2, -1.3, 1.3, 4.2].forEach((rx) => {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 160), railMat);
+      rail.position.set(rx, 0.03, -62);
+      scene.add(rail);
+    });
+
+    // Moving highway speed markers
+    const dashes: THREE.Mesh[] = [];
+    const dashGeo = new THREE.BoxGeometry(0.14, 0.04, 1.8);
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.55 });
+    for (let z = 6; z > -110; z -= 6) {
+      [-2.6, 0, 2.6].forEach((lx) => {
+        const d = new THREE.Mesh(dashGeo, dashMat);
+        d.position.set(lx, 0.02, z);
+        scene.add(d);
+        dashes.push(d);
+      });
+    }
+
+    // 4. 3D Cyberpunk City Skyscrapers scrolling on both sides
+    const buildings: THREE.Group[] = [];
+    const bMat = new THREE.MeshStandardMaterial({ color: 0x081a12, roughness: 0.5, metalness: 0.6 });
+    const winGreen = new THREE.MeshBasicMaterial({ color: 0x00ff88 });
+    const winCyan = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    for (let i = 0; i < 26; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const g = new THREE.Group();
+      const bw = 2.6 + (i % 3) * 0.9;
+      const bh = 7 + (i % 5) * 3.6;
+      const bd = 4.2;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), bMat);
+      body.position.y = bh / 2;
+      g.add(body);
+
+      // Vertical neon strip on building edge
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, bh * 0.85, 0.14),
+        i % 3 === 0 ? winCyan : winGreen,
+      );
+      strip.position.set(-side * (bw / 2 + 0.05), bh * 0.5, bd / 2);
+      g.add(strip);
+
+      g.position.set(side * (8.4 + (i % 2) * 1.8), 0, -i * 5.2 + 8);
+      scene.add(g);
+      buildings.push(g);
+    }
+
+    // 5. Player 3D Hoverboard + Original Cyber Pet Artwork Billboard!
+    const playerGroup = new THREE.Group();
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(1.35, 0.16, 2.0),
+      new THREE.MeshStandardMaterial({
+        color: 0x0a2e1e,
+        emissive: 0x00ff88,
+        emissiveIntensity: 0.55,
+        metalness: 0.8,
+        roughness: 0.2,
+      }),
+    );
+    board.position.y = 0.28;
+    playerGroup.add(board);
+
+    // Underglow ring
+    const underGlow = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 0.9, 24),
+      new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide, transparent: true, opacity: 0.7 }),
+    );
+    underGlow.rotation.x = -Math.PI / 2;
+    underGlow.position.y = 0.06;
+    playerGroup.add(underGlow);
+
+    // Load exact original Cyber Pet artwork as a glowing 3D sprite on the hoverboard!
+    const texLoader = new THREE.TextureLoader();
+    const petTex = texLoader.load(petSpriteUrl(species, stage));
+    petTex.colorSpace = THREE.SRGBColorSpace;
+    const petSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: petTex }));
+    petSprite.scale.set(1.9, 1.6, 1);
+    petSprite.position.y = 1.28;
+    playerGroup.add(petSprite);
+
+    // Shield Sphere (hidden unless active)
+    const shieldSphere = new THREE.Mesh(
+      new THREE.SphereGeometry(1.45, 18, 14),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.55,
+      }),
+    );
+    shieldSphere.position.y = 1.15;
+    shieldSphere.visible = false;
+    playerGroup.add(shieldSphere);
+
+    playerGroup.position.set(0, 0, 1.2);
+    scene.add(playerGroup);
+
+    // 6. Reusable Geometries & Materials for Obstacles / Coins / Particles
+    const coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.12, 16);
+    const coinMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.55,
+      metalness: 0.85,
+      roughness: 0.2,
+    });
+    const shieldGeo = new THREE.OctahedronGeometry(0.48, 0);
+    const shieldMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.7,
+    });
+    const lowBarGeo = new THREE.BoxGeometry(2.1, 0.95, 0.55);
+    const lowBarMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 0.5,
+    });
+    const trainGeo = new THREE.BoxGeometry(2.15, 2.5, 4.6);
+    const trainMat = new THREE.MeshStandardMaterial({
+      color: 0xbe123c,
+      emissive: 0x881337,
+      emissiveIntensity: 0.45,
+      metalness: 0.6,
+      roughness: 0.3,
+    });
+    const particleGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+
+    const entities: WorldEntity[] = [];
+    const particles: BurstParticle[] = [];
+
+    function spawnBurst(pos: THREE.Vector3, colorHex: number, count = 12) {
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      for (let i = 0; i < count; i++) {
+        const m = new THREE.Mesh(particleGeo, mat);
+        m.position.copy(pos);
+        scene.add(m);
+        particles.push({
+          mesh: m,
+          vx: (Math.random() - 0.5) * 7,
+          vy: 1.5 + Math.random() * 5,
+          vz: (Math.random() - 0.5) * 6,
+          life: 0.55 + Math.random() * 0.25,
+        });
+      }
+    }
+
+    function spawnPattern() {
+      const zStart = -92;
+      const roll = Math.random();
+
+      // Coin line in a random lane (super satisfying Subway Surfers coin trail!)
+      const coinLane = Math.floor(Math.random() * 3);
+      for (let k = 0; k < 4; k++) {
+        const c = new THREE.Mesh(coinGeo, coinMat);
+        c.rotation.z = Math.PI / 2;
+        c.position.set(LANE_X[coinLane], 1.0, zStart - k * 2.4);
+        scene.add(c);
+        entities.push({ kind: "coin", lane: coinLane, mesh: c });
+      }
+
+      // Spawn 1 or 2 obstacles in other lanes (always leaving at least 1 clear path!)
+      const obsLane = (coinLane + 1 + Math.floor(Math.random() * 2)) % 3;
+      if (roll < 0.35) {
+        // Low Barrier (can jump over!)
+        const bar = new THREE.Mesh(lowBarGeo, lowBarMat);
+        bar.position.set(LANE_X[obsLane], 0.48, zStart);
+        scene.add(bar);
+        entities.push({ kind: "low_barrier", lane: obsLane, mesh: bar });
+      } else if (roll < 0.68) {
+        // High Laser Gate (can slide under!)
+        const gate = new THREE.Group();
+        const pillarMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+        const pL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.8, 0.25), pillarMat);
+        pL.position.set(-1.0, 1.4, 0);
+        const pR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.8, 0.25), pillarMat);
+        pR.position.set(1.0, 1.4, 0);
+        const beam = new THREE.Mesh(
+          new THREE.BoxGeometry(2.1, 0.75, 0.3),
+          new THREE.MeshBasicMaterial({ color: 0xf43f5e }),
+        );
+        beam.position.set(0, 1.85, 0);
+        gate.add(pL, pR, beam);
+        gate.position.set(LANE_X[obsLane], 0, zStart);
+        scene.add(gate);
+        entities.push({ kind: "laser_gate", lane: obsLane, mesh: gate });
+      } else {
+        // Tall Cyber Train (must dodge left/right!)
+        const train = new THREE.Group();
+        const body = new THREE.Mesh(trainGeo, trainMat);
+        body.position.y = 1.25;
+        const headlight = new THREE.Mesh(
+          new THREE.BoxGeometry(1.6, 0.35, 0.1),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+        );
+        headlight.position.set(0, 0.85, 2.34);
+        train.add(body, headlight);
+        train.position.set(LANE_X[obsLane], 0, zStart - 1.5);
+        scene.add(train);
+        entities.push({ kind: "cyber_train", lane: obsLane, mesh: train });
+      }
+
+      // Occasional Shield orb
+      if (Math.random() < 0.18) {
+        const sLane = (obsLane + 1) % 3;
+        const sh = new THREE.Mesh(shieldGeo, shieldMat);
+        sh.position.set(LANE_X[sLane], 1.15, zStart - 6);
+        scene.add(sh);
+        entities.push({ kind: "shield", lane: sLane, mesh: sh });
+      }
+    }
+
+    // 7. Player Physics State (Lane, Jump, Slide)
+    let targetLane = 1;
+    let playerY = 0;
+    let vy = 0;
+    let slideTimer = 0;
     let coins = 0;
     let score = 0;
+    let combo = 0;
     let shield = false;
+    let shake = 0;
     let elapsed = 0;
     let spawnAcc = 0;
     let finished = false;
-    const items: Obstacle[] = [];
+
+    const moveLane = (delta: -1 | 1) => {
+      targetLane = Math.max(0, Math.min(2, targetLane + delta));
+    };
+    const jump = () => {
+      if (playerY <= 0.05) {
+        vy = 11.8;
+        slideTimer = 0;
+        playGameSound("correct", false);
+      }
+    };
+    const slide = () => {
+      slideTimer = 0.65;
+      if (playerY > 0.1) vy = -15; // fast slam down!
+    };
+    actionsRef.current = { moveLane, jump, slide };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") moveLane(-1);
-      if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") moveLane(1);
+      const k = e.key.toLowerCase();
+      if (k === "arrowleft" || k === "a") moveLane(-1);
+      else if (k === "arrowright" || k === "d") moveLane(1);
+      else if (k === "arrowup" || k === "w" || k === " ") {
+        e.preventDefault();
+        jump();
+      } else if (k === "arrowdown" || k === "s") {
+        e.preventDefault();
+        slide();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
 
-    let touchStartX = 0;
+    // 4-Direction Swipe for Mobile!
+    let tStartX = 0;
+    let tStartY = 0;
+    const domEl = renderer.domElement;
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches[0]) touchStartX = e.touches[0].clientX;
+      if (e.touches[0]) {
+        tStartX = e.touches[0].clientX;
+        tStartY = e.touches[0].clientY;
+      }
     };
     const onTouchEnd = (e: TouchEvent) => {
-      const endX = e.changedTouches[0]?.clientX ?? touchStartX;
-      const diff = endX - touchStartX;
-      if (Math.abs(diff) > 22) moveLane(diff > 0 ? 1 : -1);
+      const t = e.changedTouches[0];
+      if (!t) return;
+      const dx = t.clientX - tStartX;
+      const dy = t.clientY - tStartY;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (Math.abs(dx) > 24) moveLane(dx > 0 ? 1 : -1);
+      } else if (Math.abs(dy) > 24) {
+        if (dy < 0) jump();
+        else slide();
+      }
     };
-    canvas.addEventListener("touchstart", onTouchStart, { passive: true });
-    canvas.addEventListener("touchend", onTouchEnd, { passive: true });
+    domEl.addEventListener("touchstart", onTouchStart, { passive: true });
+    domEl.addEventListener("touchend", onTouchEnd, { passive: true });
 
+    const onResize = () => {
+      if (!container) return;
+      const w = container.clientWidth || 640;
+      const h = container.clientHeight || 420;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    window.addEventListener("resize", onResize);
+
+    // 8. Main 60fps 3D Animation Loop
     let animId = 0;
     let lastTs = performance.now();
+    let hudTimer = 0;
 
-    function frame(ts: number) {
+    function animate(ts: number) {
       if (finished) return;
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
       lastTs = ts;
       elapsed += dt;
 
-      const speedMult = 1 + Math.min(1.4, elapsed / 22);
-      const fallSpeed = 240 * speedMult;
-      score += Math.round(dt * 25 * speedMult);
+      const speedMult = 1 + Math.min(1.5, elapsed / 24);
+      const worldSpeed = 24 * speedMult;
+      score += Math.round(dt * 30 * speedMult);
 
-      // Smooth lane glide
-      const targetX = laneCenters[laneRef.current];
-      renderX += (targetX - renderX) * Math.min(1, dt * 16);
-
-      spawnAcc += dt * speedMult;
-      if (spawnAcc >= 0.62) {
-        spawnAcc = 0;
-        const lane = Math.floor(Math.random() * 3);
-        const roll = Math.random();
-        if (roll < 0.52) {
-          items.push({ lane, y: -24, kind: "coin" });
-        } else if (roll < 0.92) {
-          items.push({
-            lane,
-            y: -24,
-            kind: "hazard",
-            label: HAZARDS[Math.floor(Math.random() * HAZARDS.length)],
-          });
-        } else {
-          items.push({ lane, y: -24, kind: "shield" });
-        }
+      // Move dashes & cyberpunk buildings forward
+      for (const d of dashes) {
+        d.position.z += worldSpeed * dt;
+        if (d.position.z > 10) d.position.z -= 120;
+      }
+      for (const b of buildings) {
+        b.position.z += worldSpeed * dt;
+        if (b.position.z > 14) b.position.z -= 135;
       }
 
-      for (let i = items.length - 1; i >= 0; i--) {
-        const it = items[i];
-        it.y += fallSpeed * dt;
-        const ix = laneCenters[it.lane];
+      // Player X glide + 3D banking tilt
+      const targetX = LANE_X[targetLane];
+      const dx = targetX - playerGroup.position.x;
+      playerGroup.position.x += dx * Math.min(1, dt * 14);
+      playerGroup.rotation.z = THREE.MathUtils.clamp(-dx * 0.14, -0.35, 0.35);
 
-        if (Math.abs(it.y - playerY) < 28 && Math.abs(ix - renderX) < 34) {
-          if (it.kind === "coin") {
-            coins += 4;
-            score += 20;
+      // Jump physics
+      if (playerY > 0 || vy !== 0) {
+        playerY += vy * dt;
+        vy -= 30 * dt;
+        if (playerY <= 0) {
+          playerY = 0;
+          vy = 0;
+        }
+      }
+      playerGroup.position.y = playerY;
+
+      // Slide squash
+      if (slideTimer > 0) {
+        slideTimer = Math.max(0, slideTimer - dt);
+        petSprite.scale.set(2.05, 0.9, 1);
+        petSprite.position.y = 0.72;
+      } else {
+        petSprite.scale.set(1.9, 1.6, 1);
+        petSprite.position.y = 1.28 + Math.sin(elapsed * 8) * 0.06;
+      }
+
+      shieldSphere.visible = shield;
+      shieldSphere.rotation.y += dt * 2.5;
+
+      // Spawn obstacles & coin trails
+      spawnAcc += dt * speedMult;
+      if (spawnAcc >= 0.88) {
+        spawnAcc = 0;
+        spawnPattern();
+      }
+
+      // Move entities & check 3D collisions
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const ent = entities[i];
+        ent.mesh.position.z += worldSpeed * dt;
+        if (ent.kind === "coin") ent.mesh.rotation.y += dt * 4.5;
+        if (ent.kind === "shield") ent.mesh.rotation.y += dt * 3;
+
+        const dz = Math.abs(ent.mesh.position.z - playerGroup.position.z);
+        const distX = Math.abs(ent.mesh.position.x - playerGroup.position.x);
+
+        if (!ent.collected && distX < 1.15 && dz < (ent.kind === "cyber_train" ? 2.5 : 1.05)) {
+          if (ent.kind === "coin") {
+            ent.collected = true;
+            coins += 3;
+            combo += 1;
+            score += 25;
+            spawnBurst(ent.mesh.position, 0xfacc15, 8);
             playGameSound("correct", false);
-            items.splice(i, 1);
+            scene.remove(ent.mesh);
+            entities.splice(i, 1);
             continue;
           }
-          if (it.kind === "shield") {
+          if (ent.kind === "shield") {
+            ent.collected = true;
             shield = true;
+            spawnBurst(ent.mesh.position, 0x38bdf8, 12);
             playGameSound("xp", false);
-            items.splice(i, 1);
+            scene.remove(ent.mesh);
+            entities.splice(i, 1);
             continue;
           }
-          if (it.kind === "hazard") {
+
+          // Check Jump / Slide evasion!
+          const clearedLow = ent.kind === "low_barrier" && playerY > 0.85;
+          const clearedGate = ent.kind === "laser_gate" && slideTimer > 0;
+          if (!clearedLow && !clearedGate) {
             if (shield) {
               shield = false;
-              items.splice(i, 1);
-              playGameSound("correct", false);
+              shake = 0.45;
+              spawnBurst(ent.mesh.position, 0x00ff88, 16);
+              playGameSound("xp", false);
+              scene.remove(ent.mesh);
+              entities.splice(i, 1);
               continue;
             }
             finished = true;
+            shake = 0.6;
+            spawnBurst(playerGroup.position, 0xf43f5e, 22);
             playGameSound("wrong", false);
             setPhase("ended");
-            onFinish({ score, rawCoins: Math.min(100, Math.max(5, coins)) });
+            onFinish({ score, rawCoins: Math.min(100, Math.max(6, coins)) });
             return;
           }
         }
 
-        if (it.y > H + 40) items.splice(i, 1);
-      }
-
-      setHud({ coins, score, shield, speed: Number(speedMult.toFixed(1)) });
-
-      // Render Cyber Highway
-      ctx!.fillStyle = "#050A07";
-      ctx!.fillRect(0, 0, W, H);
-
-      // 3 Neon Lanes
-      for (let l = 0; l < 3; l++) {
-        ctx!.fillStyle = l === laneRef.current ? "rgba(0,255,136,0.06)" : "rgba(255,255,255,0.02)";
-        ctx!.fillRect(l * (W / 3) + 6, 0, W / 3 - 12, H);
-      }
-      ctx!.strokeStyle = "rgba(0,255,136,0.2)";
-      ctx!.setLineDash([14, 16]);
-      ctx!.lineDashOffset = -(elapsed * fallSpeed) % 30;
-      ctx!.lineWidth = 2;
-      [W / 3, (W * 2) / 3].forEach((lx) => {
-        ctx!.beginPath();
-        ctx!.moveTo(lx, 0);
-        ctx!.lineTo(lx, H);
-        ctx!.stroke();
-      });
-      ctx!.setLineDash([]);
-
-      // Draw Items
-      for (const it of items) {
-        const ix = laneCenters[it.lane];
-        if (it.kind === "coin") {
-          ctx!.beginPath();
-          ctx!.arc(ix, it.y, 12, 0, Math.PI * 2);
-          ctx!.fillStyle = "#FACC15";
-          ctx!.fill();
-          ctx!.fillStyle = "#050A07";
-          ctx!.font = "bold 11px monospace";
-          ctx!.textAlign = "center";
-          ctx!.fillText("X", ix, it.y + 4);
-        } else if (it.kind === "shield") {
-          ctx!.beginPath();
-          ctx!.arc(ix, it.y, 14, 0, Math.PI * 2);
-          ctx!.fillStyle = "#38BDF8";
-          ctx!.fill();
-          ctx!.fillStyle = "#050A07";
-          ctx!.font = "bold 11px monospace";
-          ctx!.textAlign = "center";
-          ctx!.fillText("⚡", ix, it.y + 4);
-        } else {
-          ctx!.fillStyle = "#F43F5E";
-          ctx!.fillRect(ix - 38, it.y - 16, 76, 32);
-          ctx!.fillStyle = "#FFFFFF";
-          ctx!.font = "bold 10px monospace";
-          ctx!.textAlign = "center";
-          ctx!.fillText(it.label || "Hazard", ix, it.y + 4);
+        if (ent.mesh.position.z > 12) {
+          scene.remove(ent.mesh);
+          entities.splice(i, 1);
         }
       }
 
-      // Draw Player Pet Runner
-      if (shield) {
-        ctx!.beginPath();
-        ctx!.arc(renderX, playerY, 27, 0, Math.PI * 2);
-        ctx!.strokeStyle = "#38BDF8";
-        ctx!.lineWidth = 3;
-        ctx!.stroke();
+      // Update burst particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.vy -= 14 * dt;
+        p.mesh.scale.setScalar(Math.max(0.01, p.life * 1.4));
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          particles.splice(i, 1);
+        }
       }
-      ctx!.beginPath();
-      ctx!.arc(renderX, playerY, 19, 0, Math.PI * 2);
-      ctx!.fillStyle = playerColor;
-      ctx!.shadowColor = playerColor;
-      ctx!.shadowBlur = 16;
-      ctx!.fill();
-      ctx!.shadowBlur = 0;
-      ctx!.fillStyle = "#050A07";
-      ctx!.font = "bold 11px monospace";
-      ctx!.textAlign = "center";
-      ctx!.fillText("PET", renderX, playerY + 4);
 
-      animId = requestAnimationFrame(frame);
+      // Subtle camera follow & shake
+      if (shake > 0) shake = Math.max(0, shake - dt * 2.5);
+      camera.position.x =
+        playerGroup.position.x * 0.35 + (shake > 0 ? (Math.random() - 0.5) * shake : 0);
+      camera.position.y = 4.4 + playerY * 0.25 + (shake > 0 ? (Math.random() - 0.5) * shake : 0);
+      camera.lookAt(playerGroup.position.x * 0.25, 1.35, -12);
+
+      renderer.render(scene, camera);
+
+      hudTimer += dt;
+      if (hudTimer >= 0.12) {
+        hudTimer = 0;
+        setHud({ coins, score, shield, speed: Number(speedMult.toFixed(1)), combo });
+      }
+
+      animId = requestAnimationFrame(animate);
     }
 
-    animId = requestAnimationFrame(frame);
+    animId = requestAnimationFrame(animate);
+
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener("keydown", onKeyDown);
-      canvas.removeEventListener("touchstart", onTouchStart);
-      canvas.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("resize", onResize);
+      domEl.removeEventListener("touchstart", onTouchStart);
+      domEl.removeEventListener("touchend", onTouchEnd);
+      renderer.dispose();
     };
-  }, [phase, playerColor, onFinish]);
+  }, [phase, species, stage, onFinish]);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#163020] bg-[#07130D] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-          <span className="text-amber-300">🪙 {hud.coins} Koin{eventMultiplier > 1 ? ` (x${eventMultiplier})` : ""}</span>
-          <span className="text-white/75">Skor {hud.score}</span>
+          <span className="text-amber-300">
+            🪙 {hud.coins} XCoin{eventMultiplier > 1 ? ` (x${eventMultiplier})` : ""}
+          </span>
+          <span className="text-white/80">Skor {hud.score}</span>
           <span className="text-sky-300">{hud.shield ? "⚡ Shield Aktif" : `Speed ${hud.speed}x`}</span>
         </div>
         <button
@@ -258,44 +578,63 @@ export function CyberDashGame({
         </button>
       </div>
 
-      <div className="relative mx-auto max-w-[540px] overflow-hidden rounded-3xl border border-[#00FF88]/30 bg-[#050A07]">
-        <canvas ref={canvasRef} width={540} height={440} className="block aspect-[540/440] w-full touch-none" />
+      <div className="relative overflow-hidden rounded-3xl border border-[#00FF88]/40 bg-[#040B08] shadow-[0_0_50px_-15px_rgba(0,255,136,0.3)]">
+        <div ref={mountRef} className="h-[380px] w-full touch-none sm:h-[450px]" />
 
         {phase === "ready" ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#050A07]/90 p-6 text-center backdrop-blur-sm">
-            <p className="text-4xl">🏃</p>
-            <h3 className="mt-2 text-2xl font-black text-white">Cyber Dash — 3-Lane Runner</h3>
-            <p className="mt-2 max-w-sm text-xs leading-relaxed text-white/70">
-              Pindah jalur pakai <strong>Swipe kiri/kanan (HP)</strong> atau{" "}
-              <strong>tombol ← → / A D (Desktop)</strong>. Hindari rintangan merah, sabet XindeCoin &amp; Shield ⚡!
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#040B08]/88 p-6 text-center backdrop-blur-sm">
+            <span className="rounded-full border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-1 font-mono text-[10px] font-bold text-[#00FF88]">
+              3D WEBGL RUNNER · SUBWAY STYLE
+            </span>
+            <h3 className="mt-3 text-2xl font-black text-white sm:text-3xl">
+              🏃 Cyber Dash 3D
+            </h3>
+            <p className="mt-2 max-w-md text-xs leading-relaxed text-white/75">
+              Meluncur dengan <strong>{petName}</strong> di kota cyberpunk 3D!{" "}
+              <strong>Swipe ← →</strong> pindah jalur, <strong>Swipe ↑ / Spasi</strong> lompat barrier oranye,{" "}
+              <strong>Swipe ↓</strong> slide di bawah laser merah, dan hindari kereta cyber!
             </p>
             <button
               type="button"
               onClick={() => setPhase("playing")}
-              className="mt-5 rounded-xl bg-[#00FF88] px-6 py-3 text-sm font-black text-[#050A07] shadow-lg transition hover:scale-105 hover:bg-[#5cffb3]"
+              className="mt-5 rounded-xl bg-[#00FF88] px-7 py-3 text-sm font-black text-[#050A07] shadow-[0_0_25px_rgba(0,255,136,0.4)] transition hover:scale-105 hover:bg-[#5cffb3]"
             >
-              Mulai Sprint →
+              Mulai Sprint 3D →
             </button>
           </div>
         ) : null}
       </div>
 
-      {/* Mobile Tap Lane Buttons */}
+      {/* Mobile Ergonomic 4-Way Touch Controls */}
       {phase === "playing" ? (
-        <div className="mx-auto grid max-w-[540px] grid-cols-2 gap-3 sm:hidden">
+        <div className="grid grid-cols-4 gap-2 sm:hidden">
           <button
             type="button"
-            onClick={() => moveLane(-1)}
-            className="rounded-2xl border border-[#00FF88]/40 bg-[#0A140E] py-4 font-mono text-lg font-bold text-[#00FF88] active:bg-[#00FF88]/20"
+            onClick={() => actionsRef.current.moveLane(-1)}
+            className="rounded-2xl border border-[#00FF88]/35 bg-[#0A140E] py-3.5 font-mono text-base font-bold text-[#00FF88] active:bg-[#00FF88]/20"
           >
-            ← Kiri
+            ←
           </button>
           <button
             type="button"
-            onClick={() => moveLane(1)}
-            className="rounded-2xl border border-[#00FF88]/40 bg-[#0A140E] py-4 font-mono text-lg font-bold text-[#00FF88] active:bg-[#00FF88]/20"
+            onClick={() => actionsRef.current.jump()}
+            className="rounded-2xl border border-amber-400/40 bg-[#0A140E] py-3.5 font-mono text-xs font-black text-amber-300 active:bg-amber-400/20"
           >
-            Kanan →
+            ↑ LOMPAT
+          </button>
+          <button
+            type="button"
+            onClick={() => actionsRef.current.slide()}
+            className="rounded-2xl border border-sky-400/40 bg-[#0A140E] py-3.5 font-mono text-xs font-black text-sky-300 active:bg-sky-400/20"
+          >
+            ↓ SLIDE
+          </button>
+          <button
+            type="button"
+            onClick={() => actionsRef.current.moveLane(1)}
+            className="rounded-2xl border border-[#00FF88]/35 bg-[#0A140E] py-3.5 font-mono text-base font-bold text-[#00FF88] active:bg-[#00FF88]/20"
+          >
+            →
           </button>
         </div>
       ) : null}

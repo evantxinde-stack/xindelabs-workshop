@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "XindePet Arcade — Adopsi AI Pet & Tukar Koin Jadi Modul AI Gratis",
   description:
-    "Rawat AI Agent Pet-mu, main mini-game bareng di AI Arena.io & Cyber Dash, kumpulkan XindeCoin, dan buka modul belajar AI gratis dari XindeLabs.",
+    "Rawat AI Agent Pet-mu, main mini-game bareng di AI Arena.io & Cyber Dash, kumpulkan XCoin, dan buka modul belajar AI gratis dari XindeLabs.",
 };
 
 export default async function PlayPage() {

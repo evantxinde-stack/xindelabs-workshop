@@ -262,13 +262,13 @@ export default function ArcadeManager() {
         </section>
       </div>
 
-      {/* XindeCoin Shop: Learning Modules / Funnel Rewards */}
+      {/* XCoin Shop: Learning Modules / Funnel Rewards */}
       <section className="rounded-2xl border border-[#163020] bg-[#0A140E] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-bold text-white">📚 Katalog Modul &amp; Hadiah XindeCoin Shop</h2>
+            <h2 className="text-base font-bold text-white">📚 Katalog Modul &amp; Hadiah XCoin Shop</h2>
             <p className="text-xs text-white/50">
-              Hadiah yang bisa ditukar pakai XindeCoin (otomatis mengevolusi Pet &amp; mengarahkan leads ke funnel-mu).
+              Hadiah yang bisa ditukar pakai XCoin (otomatis mengevolusi Pet &amp; mengarahkan leads ke funnel-mu).
             </p>
           </div>
           <button

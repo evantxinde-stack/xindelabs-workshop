@@ -145,7 +145,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     number: "12",
     name: "Pig",
     englishName: "Pig",
-    tagline: "Magnet hoki & bonus XindeCoin",
+    tagline: "Magnet hoki & bonus XCoin",
     passiveLabel: "+15% Koin di semua game",
     coinBonusPct: 15,
     emoji: "🐷",
@@ -370,7 +370,7 @@ export const MINI_GAME_REGISTRY: MiniGameRegistryItem[] = [
     id: "cyber_dash",
     title: "Cyber Dash",
     genre: "3-Lane Runner · Subway Style",
-    tagline: "Sprint 3 jalur, hindari Deadline & Lembur, sabet hujan XindeCoin!",
+    tagline: "Sprint 3 jalur, hindari Deadline & Lembur, sabet hujan XCoin!",
     icon: "🏃",
     multiplayer: false,
     energyCost: 10,
@@ -396,15 +396,15 @@ export const DEFAULT_ARCADE_CONFIG: ArcadeConfig = {
   enabled: true,
   headline: "Pilih Cyber Pet-mu, Evolusikan & Tukar Koin Jadi Modul AI Gratis!",
   subheadline:
-    "Rawat Cyber Pet pribadimu (jangan sampai kelaparan!), kumpulkan XindeCoin & XP dari mini-game seru, berevolusi hingga Final Apex, dan buka modul AI XindeLabs.",
+    "Rawat Cyber Pet pribadimu (jangan sampai kelaparan!), kumpulkan XCoin & XP dari mini-game seru, berevolusi hingga Final Apex, dan buka modul AI XindeLabs.",
   games: {
     arena_io: { enabled: true },
     cyber_dash: { enabled: true },
   },
   event: {
     active: false,
-    title: "🔥 Weekend 2x XindeCoin Event!",
-    subtitle: "Semua mini-game menghasilkan 2x XindeCoin selama event berlangsung.",
+    title: "🔥 Weekend 2x XCoin Event!",
+    subtitle: "Semua mini-game menghasilkan 2x XCoin selama event berlangsung.",
     coinMultiplier: 2,
   },
   modules: [

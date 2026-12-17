@@ -17,7 +17,7 @@ import {
   type PetSpecies,
 } from "@/lib/xindepet";
 import { PetAvatar } from "@/components/arcade/PetAvatar";
-import { RiggedPetAvatar } from "@/components/arcade/RiggedPetAvatar";
+import { LiveMeshPetAvatar } from "@/components/arcade/LiveMeshPetAvatar";
 import { WebtoonIntro } from "@/components/arcade/WebtoonIntro";
 import { SharePetModal } from "@/components/arcade/SharePetModal";
 import { PetTutorialOverlay } from "@/components/arcade/PetTutorialOverlay";
@@ -200,8 +200,8 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         json.returning
           ? `Selamat datang kembali! ${json.profile.petName} menunggumu.`
           : json.referralBonus
-            ? `🎉 ${json.profile.petName} diadopsi! Bonus +${25 + json.referralBonus} XindeCoin (termasuk bonus referral!)`
-            : `🎉 ${json.profile.petName} berhasil diadopsi! Bonus +25 XindeCoin masuk!`,
+            ? `🎉 ${json.profile.petName} diadopsi! Bonus +${25 + json.referralBonus} XCoin (termasuk bonus referral!)`
+            : `🎉 ${json.profile.petName} berhasil diadopsi! Bonus +25 XCoin masuk!`,
       );
     } catch {
       setFormError("Koneksi bermasalah, coba lagi ya.");
@@ -340,7 +340,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         <p className="text-5xl">🐉</p>
         <h1 className="mt-4 text-2xl font-black">XindePet Arcade Sedang Maintenance</h1>
         <p className="mt-2 max-w-md text-sm text-white/60">
-          Kami sedang menyiapkan mini-game &amp; event XindeCoin terbaru. Kembali lagi sebentar lagi ya!
+          Kami sedang menyiapkan mini-game &amp; event XCoin terbaru. Kembali lagi sebentar lagi ya!
         </p>
         <Link
           href="/"
@@ -457,16 +457,16 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             </h3>
             <p className="mt-1 font-mono text-xs text-amber-300">{evolutionModal.title}</p>
             <div className="my-5">
-              <RiggedPetAvatar
+              <LiveMeshPetAvatar
                 species={evolutionModal.species}
                 stage={evolutionModal.stage}
-                size={230}
+                size={240}
                 celebrating
                 muted={soundMuted}
               />
             </div>
             <p className="rounded-xl border border-[#00FF88]/30 bg-[#00FF88]/10 px-3 py-2 text-xs text-[#A7F3D0]">
-              🎁 Bonus permanen aktif: <strong>+{evolutionModal.coinBonusPct}% XindeCoin</strong> di semua mini-game!
+              🎁 Bonus permanen aktif: <strong>+{evolutionModal.coinBonusPct}% XCoin</strong> di semua mini-game!
             </p>
             <button
               type="button"
@@ -633,7 +633,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                 <div className="mt-5 space-y-3.5">
                   {refCode && !returningMode ? (
                     <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 font-mono text-[11px] text-amber-200">
-                      🎁 Kode undangan <strong>{refCode}</strong> aktif! Kamu dapat bonus ekstra <strong>+15 XindeCoin</strong>!
+                      🎁 Kode undangan <strong>{refCode}</strong> aktif! Kamu dapat bonus ekstra <strong>+15 XCoin</strong>!
                     </div>
                   ) : null}
                   {!returningMode ? (
@@ -801,6 +801,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               <AiArenaGame
                 petName={profile.petName}
                 species={profile.species}
+                stage={stage.stage}
                 eventMultiplier={eventMult}
                 onFinish={(res) => handleGameFinish("arena_io", res)}
                 onCancel={() => setActiveGame(null)}
@@ -809,6 +810,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               <CyberDashGame
                 petName={profile.petName}
                 species={profile.species}
+                stage={stage.stage}
                 eventMultiplier={eventMult}
                 onFinish={(res) => handleGameFinish("cyber_dash", res)}
                 onCancel={() => setActiveGame(null)}
@@ -849,13 +851,13 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                   </div>
 
                   <div className="my-5">
-                    <RiggedPetAvatar
+                    <LiveMeshPetAvatar
                       species={profile.species}
                       stage={stage.stage}
                       equippedAccessories={profile.equippedAccessories}
                       hunger={profile.hunger}
                       isDead={profile.isDead}
-                      size={250}
+                      size={260}
                       celebrating={celebrating}
                       muted={soundMuted}
                     />
@@ -872,7 +874,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                   </p>
                   {stage.coinBonusPct > 0 ? (
                     <span className="mt-2 inline-block rounded-full border border-amber-400/35 bg-amber-500/10 px-3 py-0.5 font-mono text-[10px] text-amber-300">
-                      ⚡ Bonus Evolusi: +{stage.coinBonusPct}% XindeCoin di semua game
+                      ⚡ Bonus Evolusi: +{stage.coinBonusPct}% XCoin di semua game
                     </span>
                   ) : null}
 
@@ -952,7 +954,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                     <div className="mt-5 grid grid-cols-3 gap-2.5 text-center">
                       <div className="rounded-xl border border-white/10 bg-black/30 p-3">
                         <p className="font-mono text-lg font-black text-amber-300">{profile.coins}</p>
-                        <p className="font-mono text-[10px] text-white/50">XindeCoin</p>
+                        <p className="font-mono text-[10px] text-white/50">XCoin</p>
                       </div>
                       <div className="rounded-xl border border-white/10 bg-black/30 p-3">
                         <p className="font-mono text-lg font-black text-[#00FF88]">
@@ -974,7 +976,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                     </p>
                     {profile.unlockedModules.length === 0 ? (
                       <p className="mt-3 text-xs text-white/55">
-                        Belum ada modul terbuka. Beli modul di <strong>XindeCoin Shop</strong> untuk dapat <strong>+80 XP</strong> sekaligus membuka akses modul gratis!
+                        Belum ada modul terbuka. Beli modul di <strong>XCoin Shop</strong> untuk dapat <strong>+80 XP</strong> sekaligus membuka akses modul gratis!
                       </p>
                     ) : (
                       <div className="mt-3 space-y-2">
@@ -1006,7 +1008,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               <div className="space-y-4">
                 <div>
                   <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                    // pilih mini-game untuk cari xindecoin &amp; xp evolusi
+                    // pilih mini-game untuk cari xcoin &amp; xp evolusi
                   </p>
                   <h2 className="mt-1 text-xl font-bold text-white">
                     Modular Arcade {eventMult > 1 ? `· 🔥 Event ${eventMult}x Koin!` : ""}
@@ -1054,7 +1056,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               </div>
             ) : null}
 
-            {/* TAB 3: XINDECOIN SHOP */}
+            {/* TAB 3: XCOIN SHOP */}
             {tab === "shop" ? (
               <div className="space-y-7">
                 {/* 3A. Food (First when hungry!) */}

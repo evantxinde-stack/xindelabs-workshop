@@ -22,7 +22,7 @@ const STEPS: TutorialStep[] = [
     icon: "🎮",
     badge: "LANGKAH 2 / 4",
     title: "Tekan Tombol Neon PLAY di Tengah Bawah",
-    body: "Untuk dapat XindeCoin & XP evolusi, tekan tombol bulat hijau menyala PLAY di tengah bawah layar. Mainkan AI Arena.io atau Cyber Dash!",
+    body: "Untuk dapat XCoin & XP evolusi, tekan tombol bulat hijau menyala PLAY di tengah bawah layar. Mainkan AI Arena.io atau Cyber Dash!",
     actionHint: "Tombol Tengah: 🎮 PLAY",
   },
   {
@@ -36,7 +36,7 @@ const STEPS: TutorialStep[] = [
     icon: "📤",
     badge: "LANGKAH 4 / 4",
     title: "Share ke IG Story / TikTok = +50 Koin!",
-    body: "Tekan tombol Share Pet untuk download Kartu Story 9:16 otomatis. Setiap teman yang join lewat link referral-mu, kamu langsung dapat +50 XindeCoin!",
+    body: "Tekan tombol Share Pet untuk download Kartu Story 9:16 otomatis. Setiap teman yang join lewat link referral-mu, kamu langsung dapat +50 XCoin!",
     actionHint: "Tombol: 📤 Share (+50 Koin)",
   },
 ];
