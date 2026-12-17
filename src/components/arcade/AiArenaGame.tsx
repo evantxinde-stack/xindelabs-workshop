@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
 import { createClient } from "@supabase/supabase-js";
 import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playGameSound } from "@/components/CelebrationOverlay";
@@ -14,54 +13,71 @@ type SkillChoice = {
 };
 
 const SKILL_POOL: SkillChoice[] = [
-  { id: "drone", icon: "🤖", title: "+1 AI Laser Drone", desc: "Tambah 1 drone 3D penembak otomatis" },
+  { id: "drone", icon: "🤖", title: "+1 AI Laser Drone", desc: "Tambah 1 drone penembak otomatis" },
   { id: "firerate", icon: "⚡", title: "Laser Overclock", desc: "Kecepatan tembak laser naik +35%" },
   { id: "magnet", icon: "🧲", title: "Super Coin Magnet", desc: "Jangkauan tarik XCoin & XP makin luas" },
   { id: "heal", icon: "❤️", title: "Nano Shield Repair", desc: "Pulihkan +35 HP & ledakkan musuh dekat" },
 ];
 
-type Enemy3D = {
-  mesh: THREE.Mesh;
+type Enemy2D = {
+  x: number;
+  y: number;
   hp: number;
   maxHp: number;
   speed: number;
-  isBoss: boolean;
   radius: number;
+  isBoss: boolean;
+  label: string;
+  hitFlash: number;
 };
 
-type LaserBolt = {
-  mesh: THREE.Mesh;
-  vx: number;
-  vz: number;
-  life: number;
-};
-
-type Pickup3D = {
-  mesh: THREE.Mesh;
-  kind: "coin" | "xp";
-  value: number;
-};
-
-type Particle3D = {
-  mesh: THREE.Mesh;
+type Laser2D = {
+  x: number;
+  y: number;
   vx: number;
   vy: number;
-  vz: number;
   life: number;
 };
 
-type Peer3D = {
+type Pickup2D = {
+  x: number;
+  y: number;
+  kind: "coin" | "xp";
+  value: number;
+  phase: number;
+};
+
+type Particle2D = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: string;
+  size: number;
+  life: number;
+};
+
+type FloatingText = {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+};
+
+type Peer2D = {
   id: string;
   name: string;
   x: number;
-  z: number;
+  y: number;
   score: number;
+  color: string;
   isBot?: boolean;
   lastSeen: number;
-  mesh: THREE.Group;
 };
 
-const BOT_NAMES = ["DragonBot", "CyberTiger", "AutoRabbit"];
+const ENEMY_LABELS = ["Manual Task", "Spam CS", "Deadline", "Bug Prod"];
+const BOT_NAMES = ["DragonBot", "CyberTiger", "AutoRabbit", "NeonWolf"];
 
 export function AiArenaGame({
   petName,
@@ -78,11 +94,14 @@ export function AiArenaGame({
   onFinish: (result: { score: number; rawCoins: number }) => void;
   onCancel: () => void;
 }) {
-  const mountRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const pausedRef = useRef(false);
-  const skillHandlerRef = useRef<(skillId: SkillChoice["id"]) => void>(() => {});
+  const rotatedRef = useRef(false);
+  const skillHandlerRef = useRef<(id: SkillChoice["id"]) => void>(() => {});
 
   const [phase, setPhase] = useState<"ready" | "playing" | "ended">("ready");
+  const [forceRotate, setForceRotate] = useState(false);
   const [skillChoices, setSkillChoices] = useState<SkillChoice[] | null>(null);
   const [hud, setHud] = useState({
     hp: 100,
@@ -96,6 +115,49 @@ export function AiArenaGame({
   });
   const [livePeers, setLivePeers] = useState<{ name: string; score: number; isSelf?: boolean }[]>([]);
 
+  // Detect portrait phone and automatically rotate into fullscreen landscape!
+  useEffect(() => {
+    function checkOrientation() {
+      const portrait = window.innerHeight > window.innerWidth && window.innerWidth < 900;
+      setForceRotate(portrait);
+      rotatedRef.current = portrait;
+    }
+    checkOrientation();
+    window.addEventListener("resize", checkOrientation);
+    window.addEventListener("orientationchange", checkOrientation);
+    return () => {
+      window.removeEventListener("resize", checkOrientation);
+      window.removeEventListener("orientationchange", checkOrientation);
+    };
+  }, []);
+
+  async function enterLandscapeAndStart() {
+    try {
+      const el = containerRef.current;
+      if (el && el.requestFullscreen) {
+        await el.requestFullscreen().catch(() => {});
+      }
+      const orient = screen.orientation as ScreenOrientation & {
+        lock?: (o: string) => Promise<void>;
+      };
+      if (orient && typeof orient.lock === "function") {
+        await orient.lock("landscape").catch(() => {});
+      }
+    } catch {}
+    setPhase("playing");
+  }
+
+  function handleExit() {
+    try {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+      const orient = screen.orientation as ScreenOrientation & { unlock?: () => void };
+      if (orient && typeof orient.unlock === "function") orient.unlock();
+    } catch {}
+    onCancel();
+  }
+
   function pickSkill(id: SkillChoice["id"]) {
     skillHandlerRef.current(id);
     setSkillChoices(null);
@@ -105,115 +167,28 @@ export function AiArenaGame({
 
   useEffect(() => {
     if (phase !== "playing") return;
-    const container = mountRef.current;
-    if (!container) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
 
     pausedRef.current = false;
-    const ARENA_R = 16;
+    const WORLD_W = 2000;
+    const WORLD_H = 1300;
+    const VIEW_W = 960;
+    const VIEW_H = 540;
 
-    // 1. Setup 3D Isometric Scene
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x040b08);
-    scene.fog = new THREE.FogExp2(0x040b08, 0.018);
+    // Load exact original Cyber Pet sprite for circular player badge!
+    const petImg = new Image();
+    petImg.src = petSpriteUrl(species, stage);
+    let petLoaded = false;
+    petImg.onload = () => {
+      petLoaded = true;
+    };
 
-    const width = container.clientWidth || 720;
-    const height = container.clientHeight || 440;
-    const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 140);
-    camera.position.set(0, 18.5, 16);
-    camera.lookAt(0, 0, 0);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    container.innerHTML = "";
-    container.appendChild(renderer.domElement);
-
-    // 2. Dynamic Cyber Lights
-    scene.add(new THREE.AmbientLight(0x88ffbb, 0.75));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
-    dirLight.position.set(12, 24, 10);
-    scene.add(dirLight);
-    const playerLight = new THREE.PointLight(0x00ff88, 3.6, 18);
-    playerLight.position.set(0, 3.2, 0);
-    scene.add(playerLight);
-
-    // 3. 3D Cyber Arena Floor, Grid, Boundary Ring & Corner Monoliths
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(ARENA_R + 1.2, 48),
-      new THREE.MeshStandardMaterial({ color: 0x06140e, roughness: 0.75, metalness: 0.35 }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    scene.add(floor);
-
-    const grid = new THREE.GridHelper(ARENA_R * 2, 24, 0x00ff88, 0x103423);
-    grid.position.y = 0.02;
-    scene.add(grid);
-
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(ARENA_R - 0.15, ARENA_R + 0.15, 64),
-      new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.04;
-    scene.add(ring);
-
-    // 4 Corner Neon Monolith Pillars
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x0a2519,
-      emissive: 0x00ff88,
-      emissiveIntensity: 0.35,
-    });
-    for (let i = 0; i < 4; i++) {
-      const ang = (i * Math.PI) / 2 + Math.PI / 4;
-      const p = new THREE.Mesh(new THREE.BoxGeometry(1.1, 4.5, 1.1), pillarMat);
-      p.position.set(Math.cos(ang) * (ARENA_R + 0.5), 2.25, Math.sin(ang) * (ARENA_R + 0.5));
-      scene.add(p);
-    }
-
-    // 4. Player 3D Hover Platform + Original Cyber Pet Sprite!
-    const playerGroup = new THREE.Group();
-    const baseDisc = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.05, 1.2, 0.25, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0x0a2e1e,
-        emissive: 0x00ff88,
-        emissiveIntensity: 0.65,
-        metalness: 0.75,
-        roughness: 0.25,
-      }),
-    );
-    baseDisc.position.y = 0.2;
-    playerGroup.add(baseDisc);
-
-    const texLoader = new THREE.TextureLoader();
-    const petTex = texLoader.load(petSpriteUrl(species, stage));
-    petTex.colorSpace = THREE.SRGBColorSpace;
-    const petSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: petTex }));
-    petSprite.scale.set(2.3, 1.95, 1);
-    petSprite.position.y = 1.45;
-    playerGroup.add(petSprite);
-    scene.add(playerGroup);
-
-    // Orbiting 3D AI Laser Drones
-    const droneGeo = new THREE.OctahedronGeometry(0.36, 0);
-    const droneMat = new THREE.MeshStandardMaterial({
-      color: 0x00ff88,
-      emissive: 0x00ff88,
-      emissiveIntensity: 0.9,
-    });
-    const droneMeshes: THREE.Mesh[] = [];
-    function syncDroneMeshes(count: number) {
-      while (droneMeshes.length < count) {
-        const m = new THREE.Mesh(droneGeo, droneMat);
-        scene.add(m);
-        droneMeshes.push(m);
-      }
-    }
-
-    // 5. Game State & Upgradeable Stats (Wild Survival style!)
-    const state = {
-      x: 0,
-      z: 0,
+    const player = {
+      x: WORLD_W / 2,
+      y: WORLD_H / 2,
       hp: 100,
       coins: 0,
       score: 0,
@@ -221,131 +196,106 @@ export function AiArenaGame({
       xpNeeded: 30,
       arenaLv: 1,
       drones: 2,
-      fireInterval: 0.62,
-      magnetRadius: 4.0,
+      fireInterval: 0.55,
+      magnetRadius: 120,
       timeLeft: 60,
     };
-    syncDroneMeshes(state.drones);
 
-    // Reusable geometries
-    const enemyGeo = new THREE.DodecahedronGeometry(0.75, 0);
-    const bossGeo = new THREE.IcosahedronGeometry(1.35, 0);
-    const enemyMat = new THREE.MeshStandardMaterial({
-      color: 0xf97316,
-      emissive: 0xc2410c,
-      emissiveIntensity: 0.55,
-    });
-    const bossMat = new THREE.MeshStandardMaterial({
-      color: 0xf43f5e,
-      emissive: 0xbe123c,
-      emissiveIntensity: 0.85,
-    });
-    const laserGeo = new THREE.SphereGeometry(0.18, 8, 8);
-    const laserMat = new THREE.MeshBasicMaterial({ color: 0x00ff88 });
-    const coinGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.1, 14);
-    const coinMat = new THREE.MeshStandardMaterial({
-      color: 0xfacc15,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.6,
-      metalness: 0.85,
-    });
-    const xpGeo = new THREE.OctahedronGeometry(0.28, 0);
-    const xpMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-    const partGeo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+    const enemies: Enemy2D[] = [];
+    const lasers: Laser2D[] = [];
+    const pickups: Pickup2D[] = [];
+    const particles: Particle2D[] = [];
+    const floats: FloatingText[] = [];
 
-    const enemies: Enemy3D[] = [];
-    const lasers: LaserBolt[] = [];
-    const pickups: Pickup3D[] = [];
-    const particles: Particle3D[] = [];
+    // Floating Virtual Joystick (automatically follows where user's thumb touches!)
+    const joy = {
+      active: false,
+      baseX: 140,
+      baseY: VIEW_H - 120,
+      knobX: 140,
+      knobY: VIEW_H - 120,
+      dx: 0,
+      dy: 0,
+    };
 
-    function spawnBurst(x: number, y: number, z: number, colorHex: number, count = 10) {
-      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    function spawnBurst(x: number, y: number, color: string, count = 12) {
       for (let i = 0; i < count; i++) {
-        const m = new THREE.Mesh(partGeo, mat);
-        m.position.set(x, y, z);
-        scene.add(m);
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 70 + Math.random() * 190;
         particles.push({
-          mesh: m,
-          vx: (Math.random() - 0.5) * 8,
-          vy: 2 + Math.random() * 5,
-          vz: (Math.random() - 0.5) * 8,
-          life: 0.45 + Math.random() * 0.25,
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          color,
+          size: 2.5 + Math.random() * 3.5,
+          life: 0.4 + Math.random() * 0.25,
         });
       }
     }
 
     function spawnEnemy() {
       const ang = Math.random() * Math.PI * 2;
-      const dist = ARENA_R - 0.6;
+      const dist = 420 + Math.random() * 160;
+      const ex = Math.max(40, Math.min(WORLD_W - 40, player.x + Math.cos(ang) * dist));
+      const ey = Math.max(40, Math.min(WORLD_H - 40, player.y + Math.sin(ang) * dist));
       const isBoss = Math.random() < 0.14;
-      const mesh = new THREE.Mesh(isBoss ? bossGeo : enemyGeo, isBoss ? bossMat : enemyMat);
-      mesh.position.set(Math.cos(ang) * dist, isBoss ? 1.35 : 0.8, Math.sin(ang) * dist);
-      scene.add(mesh);
       enemies.push({
-        mesh,
-        hp: isBoss ? 5 : 2,
-        maxHp: isBoss ? 5 : 2,
-        speed: isBoss ? 2.5 : 3.5 + Math.random() * 1.1,
+        x: ex,
+        y: ey,
+        hp: isBoss ? 6 : 2,
+        maxHp: isBoss ? 6 : 2,
+        speed: isBoss ? 72 : 105 + Math.random() * 35,
+        radius: isBoss ? 28 : 17,
         isBoss,
-        radius: isBoss ? 1.35 : 0.8,
+        label: isBoss ? "BOSS BURNOUT" : ENEMY_LABELS[Math.floor(Math.random() * ENEMY_LABELS.length)],
+        hitFlash: 0,
       });
     }
 
-    // Skill Upgrade Handler
-    skillHandlerRef.current = (skillId) => {
-      if (skillId === "drone") {
-        state.drones = Math.min(7, state.drones + 1);
-        syncDroneMeshes(state.drones);
-      } else if (skillId === "firerate") {
-        state.fireInterval = Math.max(0.18, state.fireInterval * 0.72);
-      } else if (skillId === "magnet") {
-        state.magnetRadius = Math.min(11, state.magnetRadius + 2.4);
-      } else if (skillId === "heal") {
-        state.hp = Math.min(100, state.hp + 35);
-        // Shockwave pushback nearby enemies!
+    // Seed glowing Slither.io-style arena energy coins & orbs
+    for (let i = 0; i < 45; i++) {
+      pickups.push({
+        x: 80 + Math.random() * (WORLD_W - 160),
+        y: 80 + Math.random() * (WORLD_H - 160),
+        kind: i % 3 === 0 ? "xp" : "coin",
+        value: i % 3 === 0 ? 6 : 2,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+
+    skillHandlerRef.current = (id) => {
+      if (id === "drone") player.drones = Math.min(8, player.drones + 1);
+      else if (id === "firerate") player.fireInterval = Math.max(0.16, player.fireInterval * 0.7);
+      else if (id === "magnet") player.magnetRadius = Math.min(280, player.magnetRadius + 55);
+      else if (id === "heal") {
+        player.hp = Math.min(100, player.hp + 35);
+        spawnBurst(player.x, player.y, "#00FF88", 24);
         for (const en of enemies) {
-          const dx = en.mesh.position.x - state.x;
-          const dz = en.mesh.position.z - state.z;
-          const d = Math.hypot(dx, dz) || 1;
-          if (d < 6.5) {
-            en.mesh.position.x += (dx / d) * 4.5;
-            en.mesh.position.z += (dz / d) * 4.5;
+          const dx = en.x - player.x;
+          const dy = en.y - player.y;
+          const d = Math.hypot(dx, dy) || 1;
+          if (d < 220) {
+            en.x += (dx / d) * 140;
+            en.y += (dy / d) * 140;
           }
         }
-        spawnBurst(state.x, 1.2, state.z, 0x00ff88, 20);
       }
     };
 
-    // 6. Live Multiplayer Peers + Smart 3D Bots
-    const playerId = `p3d_${Math.random().toString(36).slice(2, 8)}`;
-    const peers = new Map<string, Peer3D>();
-
-    function makePeerMesh(colorHex: number) {
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(
-        new THREE.ConeGeometry(0.65, 1.35, 8),
-        new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.45 }),
-      );
-      body.position.y = 0.8;
-      g.add(body);
-      scene.add(g);
-      return g;
-    }
-
+    // Multiplayer peers + Smart bots
+    const playerId = `p2d_${Math.random().toString(36).slice(2, 8)}`;
+    const peers = new Map<string, Peer2D>();
     BOT_NAMES.forEach((bName, i) => {
-      const col = i === 0 ? 0x38bdf8 : i === 1 ? 0xfacc15 : 0xa78bfa;
-      const ang = (i * Math.PI * 2) / 3;
-      const g = makePeerMesh(col);
-      g.position.set(Math.cos(ang) * 7, 0, Math.sin(ang) * 7);
       peers.set(`bot_${i}`, {
         id: `bot_${i}`,
         name: bName,
-        x: g.position.x,
-        z: g.position.z,
-        score: 30 + i * 20,
+        x: WORLD_W / 2 + Math.cos(i * 1.6) * 320,
+        y: WORLD_H / 2 + Math.sin(i * 1.6) * 260,
+        score: 40 + i * 25,
+        color: i % 2 === 0 ? "#38BDF8" : "#FACC15",
         isBot: true,
         lastSeen: Date.now(),
-        mesh: g,
       });
     });
 
@@ -355,29 +305,20 @@ export function AiArenaGame({
     if (supaUrl && supaAnon && !supaUrl.includes("build-placeholder")) {
       try {
         const client = createClient(supaUrl, supaAnon);
-        channel = client.channel("xindepet-arena-3d", { config: { broadcast: { self: false } } });
+        channel = client.channel("xindepet-arena-2d", { config: { broadcast: { self: false } } });
         channel
           .on("broadcast", { event: "pos" }, ({ payload }) => {
             if (!payload?.id || payload.id === playerId) return;
-            const existing = peers.get(payload.id);
-            if (existing) {
-              existing.x = Number(payload.x) || 0;
-              existing.z = Number(payload.z) || 0;
-              existing.score = Number(payload.score) || 0;
-              existing.lastSeen = Date.now();
-            } else {
-              const g = makePeerMesh(0x38bdf8);
-              peers.set(payload.id, {
-                id: payload.id,
-                name: String(payload.name || "Player").slice(0, 14),
-                x: Number(payload.x) || 0,
-                z: Number(payload.z) || 0,
-                score: Number(payload.score) || 0,
-                isBot: false,
-                lastSeen: Date.now(),
-                mesh: g,
-              });
-            }
+            peers.set(payload.id, {
+              id: payload.id,
+              name: String(payload.name || "Player").slice(0, 14),
+              x: Number(payload.x) || WORLD_W / 2,
+              y: Number(payload.y) || WORLD_H / 2,
+              score: Number(payload.score) || 0,
+              color: "#38BDF8",
+              isBot: false,
+              lastSeen: Date.now(),
+            });
           })
           .subscribe();
       } catch {
@@ -385,380 +326,520 @@ export function AiArenaGame({
       }
     }
 
-    // Seed initial coins
-    for (let i = 0; i < 6; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 4 + Math.random() * 7;
-      const c = new THREE.Mesh(coinGeo, coinMat);
-      c.rotation.z = Math.PI / 2;
-      c.position.set(Math.cos(a) * r, 0.55, Math.sin(a) * r);
-      scene.add(c);
-      pickups.push({ mesh: c, kind: "coin", value: 3 });
+    // Convert clientX/clientY to logical canvas coordinates (accounting for CSS auto-rotation!)
+    function toCanvasCoords(clientX: number, clientY: number) {
+      const rect = canvas!.getBoundingClientRect();
+      if (rotatedRef.current) {
+        // Element is rotated 90deg clockwise:
+        // screen Y maps to canvas X, inverted screen X maps to canvas Y
+        const u = (clientY - rect.top) / rect.height;
+        const v = 1 - (clientX - rect.left) / rect.width;
+        return { x: u * VIEW_W, y: v * VIEW_H };
+      }
+      return {
+        x: ((clientX - rect.left) / rect.width) * VIEW_W,
+        y: ((clientY - rect.top) / rect.height) * VIEW_H,
+      };
     }
 
-    // 7. Input: WASD/Arrows + Smooth 3D Ground Raycast Pointer / Touch Drag
     const keys = new Set<string>();
     const onKeyDown = (e: KeyboardEvent) => keys.add(e.key.toLowerCase());
     const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
 
-    let pointerDirX = 0;
-    let pointerDirZ = 0;
-    let pointerDown = false;
-    const domEl = renderer.domElement;
+    function startJoy(clientX: number, clientY: number) {
+      const pt = toCanvasCoords(clientX, clientY);
+      joy.active = true;
+      joy.baseX = pt.x;
+      joy.baseY = pt.y;
+      joy.knobX = pt.x;
+      joy.knobY = pt.y;
+      joy.dx = 0;
+      joy.dy = 0;
+    }
 
-    function updatePointerDir(clientX: number, clientY: number) {
-      const rect = domEl.getBoundingClientRect();
-      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
-      const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
-      const len = Math.hypot(nx, ny);
-      if (len > 0.08) {
-        pointerDirX = nx / len;
-        pointerDirZ = ny / len;
+    function moveJoy(clientX: number, clientY: number) {
+      if (!joy.active) return;
+      const pt = toCanvasCoords(clientX, clientY);
+      const dx = pt.x - joy.baseX;
+      const dy = pt.y - joy.baseY;
+      const maxR = 54;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 4) {
+        const clamped = Math.min(maxR, dist);
+        joy.knobX = joy.baseX + (dx / dist) * clamped;
+        joy.knobY = joy.baseY + (dy / dist) * clamped;
+        joy.dx = dx / dist;
+        joy.dy = dy / dist;
       } else {
-        pointerDirX = 0;
-        pointerDirZ = 0;
+        joy.knobX = joy.baseX;
+        joy.knobY = joy.baseY;
+        joy.dx = 0;
+        joy.dy = 0;
       }
     }
 
-    const onMouseDown = (e: MouseEvent) => {
-      pointerDown = true;
-      updatePointerDir(e.clientX, e.clientY);
-    };
-    const onMouseMove = (e: MouseEvent) => {
-      if (pointerDown) updatePointerDir(e.clientX, e.clientY);
-    };
-    const onMouseUp = () => {
-      pointerDown = false;
-      pointerDirX = 0;
-      pointerDirZ = 0;
+    function endJoy() {
+      joy.active = false;
+      joy.dx = 0;
+      joy.dy = 0;
+    }
+
+    const onMouseDown = (e: MouseEvent) => startJoy(e.clientX, e.clientY);
+    const onMouseMove = (e: MouseEvent) => moveJoy(e.clientX, e.clientY);
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches[0]) {
+        e.preventDefault();
+        startJoy(e.touches[0].clientX, e.touches[0].clientY);
+      }
     };
     const onTouchMove = (e: TouchEvent) => {
       if (e.touches[0]) {
         e.preventDefault();
-        pointerDown = true;
-        updatePointerDir(e.touches[0].clientX, e.touches[0].clientY);
+        moveJoy(e.touches[0].clientX, e.touches[0].clientY);
       }
     };
-    const onTouchEnd = () => {
-      pointerDown = false;
-      pointerDirX = 0;
-      pointerDirZ = 0;
-    };
 
-    domEl.addEventListener("mousedown", onMouseDown);
+    canvas.addEventListener("mousedown", onMouseDown);
     window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-    domEl.addEventListener("touchstart", onTouchMove, { passive: false });
-    domEl.addEventListener("touchmove", onTouchMove, { passive: false });
-    domEl.addEventListener("touchend", onTouchEnd);
+    window.addEventListener("mouseup", endJoy);
+    canvas.addEventListener("touchstart", onTouchStart, { passive: false });
+    canvas.addEventListener("touchmove", onTouchMove, { passive: false });
+    canvas.addEventListener("touchend", endJoy);
 
-    const onResize = () => {
-      if (!container) return;
-      const w = container.clientWidth || 720;
-      const h = container.clientHeight || 440;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    };
-    window.addEventListener("resize", onResize);
-
-    // Timers
     let finished = false;
     const spawnTimer = setInterval(() => {
-      if (!pausedRef.current && !finished) spawnEnemy();
-    }, 900);
+      if (!pausedRef.current && !finished && enemies.length < 28) spawnEnemy();
+    }, 850);
 
     const secondTimer = setInterval(() => {
       if (pausedRef.current || finished) return;
-      state.timeLeft -= 1;
+      player.timeLeft -= 1;
 
       channel?.send({
         type: "broadcast",
         event: "pos",
-        payload: { id: playerId, name: petName, x: state.x, z: state.z, score: state.score },
+        payload: { id: playerId, name: petName, x: player.x, y: player.y, score: player.score },
       });
 
       const now = Date.now();
       let realPeers = 0;
       for (const [k, p] of peers.entries()) {
-        if (!p.isBot && now - p.lastSeen > 8000) {
-          scene.remove(p.mesh);
-          peers.delete(k);
-        } else if (!p.isBot) realPeers += 1;
+        if (!p.isBot && now - p.lastSeen > 8000) peers.delete(k);
+        else if (!p.isBot) realPeers += 1;
       }
 
       const board = [
-        { name: `${petName} (Kamu)`, score: state.score, isSelf: true },
+        { name: `${petName} (Kamu)`, score: player.score, isSelf: true },
         ...Array.from(peers.values()).map((p) => ({ name: p.name, score: p.score })),
       ]
         .sort((a, b) => b.score - a.score)
         .slice(0, 5);
       setLivePeers(board);
-
       setHud({
-        hp: Math.max(0, Math.round(state.hp)),
-        coins: state.coins,
-        score: state.score,
-        timeLeft: Math.max(0, state.timeLeft),
-        drones: state.drones,
-        arenaLv: state.arenaLv,
-        xpPct: Math.min(100, Math.round((state.xp / Math.max(1, state.xpNeeded)) * 100)),
+        hp: Math.max(0, Math.round(player.hp)),
+        coins: player.coins,
+        score: player.score,
+        timeLeft: Math.max(0, player.timeLeft),
+        drones: player.drones,
+        arenaLv: player.arenaLv,
+        xpPct: Math.min(100, Math.round((player.xp / Math.max(1, player.xpNeeded)) * 100)),
         onlineCount: 1 + realPeers,
       });
 
-      if (state.timeLeft <= 0 && !finished) {
+      if (player.timeLeft <= 0 && !finished) {
         finished = true;
         setPhase("ended");
-        onFinish({ score: state.score, rawCoins: Math.min(120, Math.max(10, state.coins)) });
+        onFinish({ score: player.score, rawCoins: Math.min(120, Math.max(10, player.coins)) });
       }
     }, 1000);
 
-    // 8. 60fps 3D Arena Loop
     let animId = 0;
     let lastTs = performance.now();
-    let orbitAngle = 0;
+    let orbitAng = 0;
     let fireAcc = 0;
-    let shake = 0;
 
-    function animate(ts: number) {
+    function frame(ts: number) {
       if (finished) return;
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
       lastTs = ts;
 
-      if (pausedRef.current) {
-        renderer.render(scene, camera);
-        animId = requestAnimationFrame(animate);
-        return;
-      }
+      if (!pausedRef.current) {
+        // Movement from Keyboard OR Floating Virtual Joystick
+        let mx = 0;
+        let my = 0;
+        if (keys.has("arrowleft") || keys.has("a")) mx -= 1;
+        if (keys.has("arrowright") || keys.has("d")) mx += 1;
+        if (keys.has("arrowup") || keys.has("w")) my -= 1;
+        if (keys.has("arrowdown") || keys.has("s")) my += 1;
 
-      // Move Player
-      let dx = 0;
-      let dz = 0;
-      if (keys.has("arrowleft") || keys.has("a")) dx -= 1;
-      if (keys.has("arrowright") || keys.has("d")) dx += 1;
-      if (keys.has("arrowup") || keys.has("w")) dz -= 1;
-      if (keys.has("arrowdown") || keys.has("s")) dz += 1;
-
-      if (dx === 0 && dz === 0 && pointerDown) {
-        dx = pointerDirX;
-        dz = pointerDirZ;
-      }
-
-      const len = Math.hypot(dx, dz);
-      const speed = 7.4;
-      if (len > 0.01) {
-        state.x += (dx / len) * speed * dt;
-        state.z += (dz / len) * speed * dt;
-      }
-
-      // Clamp within circular arena
-      const rNow = Math.hypot(state.x, state.z);
-      if (rNow > ARENA_R - 1.2) {
-        state.x = (state.x / rNow) * (ARENA_R - 1.2);
-        state.z = (state.z / rNow) * (ARENA_R - 1.2);
-      }
-
-      playerGroup.position.set(state.x, 0, state.z);
-      petSprite.position.y = 1.45 + Math.sin(ts / 240) * 0.12;
-      playerLight.position.set(state.x, 3.2, state.z);
-
-      // Update Orbiting 3D Drones
-      orbitAngle += dt * 3.1;
-      for (let i = 0; i < droneMeshes.length; i++) {
-        const ang = orbitAngle + (i * Math.PI * 2) / droneMeshes.length;
-        droneMeshes[i].position.set(
-          state.x + Math.cos(ang) * 2.1,
-          1.2 + Math.sin(ts / 300 + i) * 0.2,
-          state.z + Math.sin(ang) * 2.1,
-        );
-        droneMeshes[i].rotation.y += dt * 4;
-      }
-
-      // Auto-Fire Neon Lasers at Nearest Enemy!
-      fireAcc += dt;
-      if (fireAcc >= state.fireInterval && enemies.length > 0) {
-        fireAcc = 0;
-        let nearest = enemies[0];
-        let bestD = Infinity;
-        for (const en of enemies) {
-          const d = Math.hypot(en.mesh.position.x - state.x, en.mesh.position.z - state.z);
-          if (d < bestD) {
-            bestD = d;
-            nearest = en;
-          }
-        }
-        if (bestD < 15) {
-          const shotCount = Math.min(3, Math.max(1, Math.floor(state.drones / 2)));
-          for (let s = 0; s < shotCount; s++) {
-            const origin = droneMeshes[s % droneMeshes.length].position;
-            const lx = nearest.mesh.position.x - origin.x;
-            const lz = nearest.mesh.position.z - origin.z;
-            const lLen = Math.hypot(lx, lz) || 1;
-            const bolt = new THREE.Mesh(laserGeo, laserMat);
-            bolt.position.copy(origin);
-            scene.add(bolt);
-            lasers.push({
-              mesh: bolt,
-              vx: (lx / lLen) * 22,
-              vz: (lz / lLen) * 22,
-              life: 0.9,
-            });
-          }
-        }
-      }
-
-      // Move Lasers & Hit Enemies
-      for (let i = lasers.length - 1; i >= 0; i--) {
-        const b = lasers[i];
-        b.life -= dt;
-        b.mesh.position.x += b.vx * dt;
-        b.mesh.position.z += b.vz * dt;
-        let hit = false;
-
-        for (let j = enemies.length - 1; j >= 0; j--) {
-          const en = enemies[j];
-          const d = Math.hypot(
-            en.mesh.position.x - b.mesh.position.x,
-            en.mesh.position.z - b.mesh.position.z,
-          );
-          if (d < en.radius + 0.35) {
-            en.hp -= 1;
-            hit = true;
-            spawnBurst(b.mesh.position.x, 1, b.mesh.position.z, 0x00ff88, 4);
-            if (en.hp <= 0) {
-              state.score += en.isBoss ? 60 : 20;
-              spawnBurst(en.mesh.position.x, 1, en.mesh.position.z, en.isBoss ? 0xf43f5e : 0xf97316, 14);
-              // Drop Gold XCoin & Blue XP Gem!
-              const coinMesh = new THREE.Mesh(coinGeo, coinMat);
-              coinMesh.rotation.z = Math.PI / 2;
-              coinMesh.position.set(en.mesh.position.x, 0.55, en.mesh.position.z);
-              scene.add(coinMesh);
-              pickups.push({ mesh: coinMesh, kind: "coin", value: en.isBoss ? 12 : 4 });
-
-              const xpMesh = new THREE.Mesh(xpGeo, xpMat);
-              xpMesh.position.set(en.mesh.position.x + 0.5, 0.55, en.mesh.position.z + 0.4);
-              scene.add(xpMesh);
-              pickups.push({ mesh: xpMesh, kind: "xp", value: en.isBoss ? 18 : 8 });
-
-              scene.remove(en.mesh);
-              enemies.splice(j, 1);
-            }
-            break;
-          }
+        if (mx === 0 && my === 0 && joy.active) {
+          mx = joy.dx;
+          my = joy.dy;
         }
 
-        if (hit || b.life <= 0) {
-          scene.remove(b.mesh);
-          lasers.splice(i, 1);
+        const mag = Math.hypot(mx, my);
+        const speed = 250;
+        if (mag > 0.01) {
+          player.x += (mx / mag) * speed * dt;
+          player.y += (my / mag) * speed * dt;
         }
-      }
+        player.x = Math.max(36, Math.min(WORLD_W - 36, player.x));
+        player.y = Math.max(36, Math.min(WORLD_H - 36, player.y));
 
-      // Move Enemies toward Player
-      for (let i = enemies.length - 1; i >= 0; i--) {
-        const en = enemies[i];
-        const ex = state.x - en.mesh.position.x;
-        const ez = state.z - en.mesh.position.z;
-        const d = Math.hypot(ex, ez) || 1;
-        en.mesh.position.x += (ex / d) * en.speed * dt;
-        en.mesh.position.z += (ez / d) * en.speed * dt;
-        en.mesh.rotation.y += dt * 2.4;
-        en.mesh.rotation.x += dt * 1.4;
+        // Orbiting AI Drones
+        orbitAng += dt * 3.2;
+        const dronesPos = Array.from({ length: player.drones }, (_, i) => {
+          const a = orbitAng + (i * Math.PI * 2) / player.drones;
+          return { x: player.x + Math.cos(a) * 58, y: player.y + Math.sin(a) * 58 };
+        });
 
-        if (d < en.radius + 0.85) {
-          state.hp -= en.isBoss ? 22 : 12;
-          shake = 0.55;
-          spawnBurst(state.x, 1, state.z, 0xf43f5e, 12);
-          playGameSound("wrong", false);
-          scene.remove(en.mesh);
-          enemies.splice(i, 1);
-
-          if (state.hp <= 0 && !finished) {
-            finished = true;
-            setPhase("ended");
-            onFinish({ score: state.score, rawCoins: Math.min(120, Math.max(6, state.coins)) });
-            return;
-          }
-        }
-      }
-
-      // Move & Collect XCoins + XP Gems (with Magnet Pull!)
-      for (let i = pickups.length - 1; i >= 0; i--) {
-        const pk = pickups[i];
-        pk.mesh.rotation.y += dt * 4;
-        const px = state.x - pk.mesh.position.x;
-        const pz = state.z - pk.mesh.position.z;
-        const d = Math.hypot(px, pz) || 1;
-        if (d < state.magnetRadius) {
-          pk.mesh.position.x += (px / d) * 14 * dt;
-          pk.mesh.position.z += (pz / d) * 14 * dt;
-        }
-        if (d < 1.15) {
-          if (pk.kind === "coin") {
-            state.coins += pk.value;
-            state.score += pk.value * 3;
-            playGameSound("correct", false);
-          } else {
-            state.xp += pk.value;
-            if (state.xp >= state.xpNeeded) {
-              state.xp -= state.xpNeeded;
-              state.arenaLv += 1;
-              state.xpNeeded = Math.round(state.xpNeeded * 1.35);
-              // Trigger Wild Survival Skill Picker!
-              const shuffled = [...SKILL_POOL].sort(() => Math.random() - 0.5).slice(0, 3);
-              pausedRef.current = true;
-              setSkillChoices(shuffled);
+        // Auto-Fire Laser Beams at nearest enemy
+        fireAcc += dt;
+        if (fireAcc >= player.fireInterval && enemies.length > 0) {
+          fireAcc = 0;
+          let nearest = enemies[0];
+          let bestD = Infinity;
+          for (const en of enemies) {
+            const d = Math.hypot(en.x - player.x, en.y - player.y);
+            if (d < bestD) {
+              bestD = d;
+              nearest = en;
             }
           }
-          scene.remove(pk.mesh);
-          pickups.splice(i, 1);
+          if (bestD < 460) {
+            const shots = Math.min(3, Math.max(1, Math.floor(player.drones / 2)));
+            for (let s = 0; s < shots; s++) {
+              const dp = dronesPos[s % dronesPos.length];
+              const lx = nearest.x - dp.x;
+              const ly = nearest.y - dp.y;
+              const ll = Math.hypot(lx, ly) || 1;
+              lasers.push({ x: dp.x, y: dp.y, vx: (lx / ll) * 620, vy: (ly / ll) * 620, life: 0.85 });
+            }
+          }
+        }
+
+        // Lasers update & hit detection
+        for (let i = lasers.length - 1; i >= 0; i--) {
+          const l = lasers[i];
+          l.life -= dt;
+          l.x += l.vx * dt;
+          l.y += l.vy * dt;
+          let hit = false;
+          for (let j = enemies.length - 1; j >= 0; j--) {
+            const en = enemies[j];
+            if (Math.hypot(en.x - l.x, en.y - l.y) < en.radius + 7) {
+              en.hp -= 1;
+              en.hitFlash = 0.12;
+              hit = true;
+              spawnBurst(l.x, l.y, "#00FF88", 5);
+              if (en.hp <= 0) {
+                player.score += en.isBoss ? 60 : 20;
+                spawnBurst(en.x, en.y, en.isBoss ? "#F43F5E" : "#FB923C", 14);
+                pickups.push({ x: en.x, y: en.y, kind: "coin", value: en.isBoss ? 12 : 4, phase: 0 });
+                pickups.push({ x: en.x + 16, y: en.y + 12, kind: "xp", value: en.isBoss ? 18 : 8, phase: 1 });
+                enemies.splice(j, 1);
+              }
+              break;
+            }
+          }
+          if (hit || l.life <= 0) lasers.splice(i, 1);
+        }
+
+        // Enemies move & collide
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          const en = enemies[i];
+          if (en.hitFlash > 0) en.hitFlash -= dt;
+          const dx = player.x - en.x;
+          const dy = player.y - en.y;
+          const d = Math.hypot(dx, dy) || 1;
+          en.x += (dx / d) * en.speed * dt;
+          en.y += (dy / d) * en.speed * dt;
+
+          if (d < en.radius + 24) {
+            player.hp -= en.isBoss ? 20 : 12;
+            spawnBurst(player.x, player.y, "#F43F5E", 14);
+            playGameSound("wrong", false);
+            enemies.splice(i, 1);
+            if (player.hp <= 0 && !finished) {
+              finished = true;
+              setPhase("ended");
+              onFinish({ score: player.score, rawCoins: Math.min(120, Math.max(6, player.coins)) });
+              return;
+            }
+          }
+        }
+
+        // Pickups (Magnet + collect)
+        for (let i = pickups.length - 1; i >= 0; i--) {
+          const pk = pickups[i];
+          const dx = player.x - pk.x;
+          const dy = player.y - pk.y;
+          const d = Math.hypot(dx, dy) || 1;
+          if (d < player.magnetRadius) {
+            pk.x += (dx / d) * 420 * dt;
+            pk.y += (dy / d) * 420 * dt;
+          }
+          if (d < 30) {
+            if (pk.kind === "coin") {
+              player.coins += pk.value;
+              player.score += pk.value * 3;
+              floats.push({ x: pk.x, y: pk.y - 10, text: `+${pk.value} 🪙`, color: "#FACC15", life: 0.7 });
+              playGameSound("correct", false);
+            } else {
+              player.xp += pk.value;
+              if (player.xp >= player.xpNeeded) {
+                player.xp -= player.xpNeeded;
+                player.arenaLv += 1;
+                player.xpNeeded = Math.round(player.xpNeeded * 1.35);
+                pausedRef.current = true;
+                setSkillChoices([...SKILL_POOL].sort(() => Math.random() - 0.5).slice(0, 3));
+              }
+            }
+            pickups.splice(i, 1);
+          }
+        }
+
+        // Bots wander
+        for (const p of peers.values()) {
+          if (p.isBot) {
+            p.x += Math.cos(ts / 1100 + p.name.length) * 110 * dt;
+            p.y += Math.sin(ts / 1300 + p.name.length) * 95 * dt;
+            p.x = Math.max(80, Math.min(WORLD_W - 80, p.x));
+            p.y = Math.max(80, Math.min(WORLD_H - 80, p.y));
+            if (Math.random() < 0.02) p.score += 6;
+          }
+        }
+
+        // Particles & Floating Texts
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life -= dt;
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          if (pt.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = floats.length - 1; i >= 0; i--) {
+          const fl = floats[i];
+          fl.life -= dt;
+          fl.y -= 36 * dt;
+          if (fl.life <= 0) floats.splice(i, 1);
         }
       }
 
-      // Animate Bots & Real Peers
+      // === RENDER 2D SLITHER / WILD SURVIVAL WORLD ===
+      const camX = Math.max(0, Math.min(WORLD_W - VIEW_W, player.x - VIEW_W / 2));
+      const camY = Math.max(0, Math.min(WORLD_H - VIEW_H, player.y - VIEW_H / 2));
+
+      ctx!.fillStyle = "#040B08";
+      ctx!.fillRect(0, 0, VIEW_W, VIEW_H);
+
+      ctx!.save();
+      ctx!.translate(-camX, -camY);
+
+      // Cyber Grid Background (Slither.io style crisp glowing grid!)
+      ctx!.strokeStyle = "rgba(0,255,136,0.08)";
+      ctx!.lineWidth = 1;
+      const step = 48;
+      const startX = Math.floor(camX / step) * step;
+      const startY = Math.floor(camY / step) * step;
+      for (let gx = startX; gx <= camX + VIEW_W; gx += step) {
+        ctx!.beginPath();
+        ctx!.moveTo(gx, camY);
+        ctx!.lineTo(gx, camY + VIEW_H);
+        ctx!.stroke();
+      }
+      for (let gy = startY; gy <= camY + VIEW_H; gy += step) {
+        ctx!.beginPath();
+        ctx!.moveTo(camX, gy);
+        ctx!.lineTo(camX + VIEW_W, gy);
+        ctx!.stroke();
+      }
+
+      // World Glowing Border
+      ctx!.strokeStyle = "#00FF88";
+      ctx!.lineWidth = 4;
+      ctx!.strokeRect(12, 12, WORLD_W - 24, WORLD_H - 24);
+
+      // Draw Pickups (Glowing XCoins & XP Gems)
+      for (const pk of pickups) {
+        const pulse = 1 + Math.sin(ts / 220 + pk.phase) * 0.16;
+        ctx!.beginPath();
+        ctx!.arc(pk.x, pk.y, (pk.kind === "coin" ? 8.5 : 6.5) * pulse, 0, Math.PI * 2);
+        ctx!.fillStyle = pk.kind === "coin" ? "#FACC15" : "#38BDF8";
+        ctx!.shadowColor = pk.kind === "coin" ? "#FACC15" : "#38BDF8";
+        ctx!.shadowBlur = 10;
+        ctx!.fill();
+        ctx!.shadowBlur = 0;
+      }
+
+      // Draw Peers / Bots
       for (const p of peers.values()) {
-        if (p.isBot) {
-          p.x += Math.cos(ts / 900 + p.name.length) * 3.5 * dt;
-          p.z += Math.sin(ts / 1100 + p.name.length) * 3.5 * dt;
-          const r = Math.hypot(p.x, p.z);
-          if (r > ARENA_R - 2) {
-            p.x *= 0.92;
-            p.z *= 0.92;
-          }
-          if (Math.random() < 0.02) p.score += 8;
-        }
-        p.mesh.position.x += (p.x - p.mesh.position.x) * Math.min(1, dt * 8);
-        p.mesh.position.z += (p.z - p.mesh.position.z) * Math.min(1, dt * 8);
-        p.mesh.rotation.y += dt * 2;
+        ctx!.beginPath();
+        ctx!.arc(p.x, p.y, 17, 0, Math.PI * 2);
+        ctx!.fillStyle = p.color;
+        ctx!.globalAlpha = 0.5;
+        ctx!.fill();
+        ctx!.globalAlpha = 1;
+        ctx!.strokeStyle = p.color;
+        ctx!.lineWidth = 2;
+        ctx!.stroke();
+        ctx!.fillStyle = "#FFFFFF";
+        ctx!.font = "bold 11px monospace";
+        ctx!.textAlign = "center";
+        ctx!.fillText(p.name, p.x, p.y - 22);
       }
 
-      // Particles
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const pt = particles[i];
-        pt.life -= dt;
-        pt.mesh.position.x += pt.vx * dt;
-        pt.mesh.position.y += pt.vy * dt;
-        pt.mesh.position.z += pt.vz * dt;
-        pt.vy -= 14 * dt;
-        pt.mesh.scale.setScalar(Math.max(0.01, pt.life * 1.6));
-        if (pt.life <= 0) {
-          scene.remove(pt.mesh);
-          particles.splice(i, 1);
+      // Draw Lasers
+      ctx!.strokeStyle = "#00FF88";
+      ctx!.lineWidth = 4;
+      ctx!.shadowColor = "#00FF88";
+      ctx!.shadowBlur = 10;
+      for (const l of lasers) {
+        ctx!.beginPath();
+        ctx!.moveTo(l.x, l.y);
+        ctx!.lineTo(l.x - l.vx * 0.025, l.y - l.vy * 0.025);
+        ctx!.stroke();
+      }
+      ctx!.shadowBlur = 0;
+
+      // Draw Enemies + Boss HP bar
+      for (const en of enemies) {
+        ctx!.beginPath();
+        ctx!.arc(en.x, en.y, en.radius, 0, Math.PI * 2);
+        ctx!.fillStyle = en.hitFlash > 0 ? "#FFFFFF" : en.isBoss ? "#F43F5E" : "#F97316";
+        ctx!.shadowColor = en.isBoss ? "#F43F5E" : "#F97316";
+        ctx!.shadowBlur = 12;
+        ctx!.fill();
+        ctx!.shadowBlur = 0;
+
+        ctx!.fillStyle = "#FFFFFF";
+        ctx!.font = "bold 10px monospace";
+        ctx!.textAlign = "center";
+        ctx!.fillText(en.label, en.x, en.y - en.radius - 8);
+
+        if (en.hp < en.maxHp) {
+          ctx!.fillStyle = "rgba(0,0,0,0.6)";
+          ctx!.fillRect(en.x - 18, en.y + en.radius + 5, 36, 4);
+          ctx!.fillStyle = "#00FF88";
+          ctx!.fillRect(en.x - 18, en.y + en.radius + 5, 36 * (en.hp / en.maxHp), 4);
         }
       }
 
-      // Isometric Smooth Camera Follow + Shake
-      if (shake > 0) shake = Math.max(0, shake - dt * 2.5);
-      camera.position.x = state.x * 0.55 + (shake > 0 ? (Math.random() - 0.5) * shake : 0);
-      camera.position.z = state.z * 0.55 + 15.5 + (shake > 0 ? (Math.random() - 0.5) * shake : 0);
-      camera.lookAt(state.x * 0.55, 0.5, state.z * 0.55);
+      // Draw Orbiting AI Drones
+      for (let i = 0; i < player.drones; i++) {
+        const a = orbitAng + (i * Math.PI * 2) / player.drones;
+        const dx = player.x + Math.cos(a) * 58;
+        const dy = player.y + Math.sin(a) * 58;
+        ctx!.beginPath();
+        ctx!.arc(dx, dy, 8.5, 0, Math.PI * 2);
+        ctx!.fillStyle = "#00FF88";
+        ctx!.shadowColor = "#00FF88";
+        ctx!.shadowBlur = 14;
+        ctx!.fill();
+        ctx!.shadowBlur = 0;
+      }
 
-      renderer.render(scene, camera);
-      animId = requestAnimationFrame(animate);
+      // Draw Player Circular Avatar with Exact Cyber Pet Artwork!
+      ctx!.save();
+      ctx!.beginPath();
+      ctx!.arc(player.x, player.y, 26, 0, Math.PI * 2);
+      ctx!.closePath();
+      ctx!.shadowColor = "#00FF88";
+      ctx!.shadowBlur = 18;
+      ctx!.strokeStyle = "#00FF88";
+      ctx!.lineWidth = 3.5;
+      ctx!.stroke();
+      ctx!.shadowBlur = 0;
+      ctx!.clip();
+      if (petLoaded) {
+        ctx!.drawImage(petImg, player.x - 28, player.y - 26, 56, 52);
+      } else {
+        ctx!.fillStyle = "#00FF88";
+        ctx!.fillRect(player.x - 26, player.y - 26, 52, 52);
+      }
+      ctx!.restore();
+
+      ctx!.fillStyle = "#FFFFFF";
+      ctx!.font = "bold 12px monospace";
+      ctx!.textAlign = "center";
+      ctx!.fillText(petName, player.x, player.y - 32);
+
+      // Draw Particles & Floating Texts
+      for (const pt of particles) {
+        ctx!.fillStyle = pt.color;
+        ctx!.globalAlpha = Math.max(0, pt.life * 2);
+        ctx!.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+      }
+      ctx!.globalAlpha = 1;
+      for (const fl of floats) {
+        ctx!.fillStyle = fl.color;
+        ctx!.font = "bold 13px monospace";
+        ctx!.textAlign = "center";
+        ctx!.fillText(fl.text, fl.x, fl.y);
+      }
+
+      ctx!.restore();
+
+      // === SCREEN-SPACE OVERLAY: FLOATING VIRTUAL JOYSTICK & MINIMAP ===
+      if (joy.active) {
+        ctx!.beginPath();
+        ctx!.arc(joy.baseX, joy.baseY, 54, 0, Math.PI * 2);
+        ctx!.fillStyle = "rgba(0, 255, 136, 0.1)";
+        ctx!.fill();
+        ctx!.strokeStyle = "rgba(0, 255, 136, 0.55)";
+        ctx!.lineWidth = 2.5;
+        ctx!.stroke();
+
+        ctx!.beginPath();
+        ctx!.arc(joy.knobX, joy.knobY, 22, 0, Math.PI * 2);
+        ctx!.fillStyle = "rgba(0, 255, 136, 0.78)";
+        ctx!.fill();
+      } else {
+        // Subtle idle thumbstick hint bottom-left
+        ctx!.beginPath();
+        ctx!.arc(105, VIEW_H - 95, 42, 0, Math.PI * 2);
+        ctx!.strokeStyle = "rgba(255,255,255,0.22)";
+        ctx!.lineWidth = 2;
+        ctx!.setLineDash([6, 6]);
+        ctx!.stroke();
+        ctx!.setLineDash([]);
+        ctx!.beginPath();
+        ctx!.arc(105, VIEW_H - 95, 16, 0, Math.PI * 2);
+        ctx!.fillStyle = "rgba(0, 255, 136, 0.35)";
+        ctx!.fill();
+        ctx!.fillStyle = "rgba(255,255,255,0.5)";
+        ctx!.font = "10px monospace";
+        ctx!.textAlign = "center";
+        ctx!.fillText("JOYSTICK", 105, VIEW_H - 36);
+      }
+
+      // Compact Radar Minimap bottom-right
+      const mmW = 110;
+      const mmH = 72;
+      const mmX = VIEW_W - mmW - 16;
+      const mmY = VIEW_H - mmH - 16;
+      ctx!.fillStyle = "rgba(4, 11, 8, 0.75)";
+      ctx!.fillRect(mmX, mmY, mmW, mmH);
+      ctx!.strokeStyle = "rgba(0,255,136,0.35)";
+      ctx!.lineWidth = 1.5;
+      ctx!.strokeRect(mmX, mmY, mmW, mmH);
+      // Player dot on minimap
+      ctx!.fillStyle = "#00FF88";
+      ctx!.beginPath();
+      ctx!.arc(mmX + (player.x / WORLD_W) * mmW, mmY + (player.y / WORLD_H) * mmH, 3.5, 0, Math.PI * 2);
+      ctx!.fill();
+      // Enemy dots on minimap
+      ctx!.fillStyle = "#F43F5E";
+      for (const en of enemies) {
+        ctx!.fillRect(mmX + (en.x / WORLD_W) * mmW - 1, mmY + (en.y / WORLD_H) * mmH - 1, 2.5, 2.5);
+      }
+
+      animId = requestAnimationFrame(frame);
     }
 
-    animId = requestAnimationFrame(animate);
+    animId = requestAnimationFrame(frame);
 
     return () => {
       cancelAnimationFrame(animId);
@@ -767,63 +848,90 @@ export function AiArenaGame({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-      window.removeEventListener("resize", onResize);
-      domEl.removeEventListener("mousedown", onMouseDown);
-      domEl.removeEventListener("touchstart", onTouchMove);
-      domEl.removeEventListener("touchmove", onTouchMove);
-      domEl.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("mouseup", endJoy);
+      canvas.removeEventListener("mousedown", onMouseDown);
+      canvas.removeEventListener("touchstart", onTouchStart);
+      canvas.removeEventListener("touchmove", onTouchMove);
+      canvas.removeEventListener("touchend", endJoy);
       channel?.unsubscribe();
-      renderer.dispose();
     };
   }, [phase, petName, species, stage, onFinish]);
 
   return (
-    <div className="space-y-4">
-      {/* Top 3D Arena HUD */}
-      <div className="space-y-2 rounded-2xl border border-[#163020] bg-[#07130D] px-4 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-            <span className="text-[#00FF88]">❤️ HP {hud.hp}%</span>
-            <span className="text-amber-300">
-              🪙 {hud.coins} XCoin{eventMultiplier > 1 ? ` (x${eventMultiplier})` : ""}
+    <div
+      ref={containerRef}
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#020705]"
+    >
+      {/* Auto-Rotated Fullscreen Landscape Stage on Portrait Phones! */}
+      <div
+        style={
+          forceRotate
+            ? {
+                width: "100dvh",
+                height: "100dvw",
+                transform: "rotate(90deg)",
+                transformOrigin: "center center",
+              }
+            : undefined
+        }
+        className={`relative flex flex-col overflow-hidden bg-[#040B08] ${
+          forceRotate ? "shrink-0" : "h-[100dvh] w-[100dvw]"
+        }`}
+      >
+        {/* Top Compact Landscape HUD */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 via-black/35 to-transparent px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs">
+            <span className="rounded-full border border-[#00FF88]/40 bg-black/70 px-2.5 py-0.5 text-[#00FF88]">
+              ❤️ {hud.hp}%
             </span>
-            <span className="text-sky-300">🤖 {hud.drones} Drones · Lv.{hud.arenaLv}</span>
-            <span className="text-white/75">⏱ {hud.timeLeft}s</span>
+            <span className="rounded-full border border-amber-400/45 bg-black/70 px-2.5 py-0.5 font-black text-amber-300">
+              🪙 {hud.coins} XCoin{eventMultiplier > 1 ? ` x${eventMultiplier}` : ""}
+            </span>
+            <span className="rounded-full bg-black/65 px-2.5 py-0.5 text-sky-300">
+              🤖 {hud.drones} · Lv.{hud.arenaLv}
+            </span>
+            <span className="rounded-full bg-black/65 px-2.5 py-0.5 text-white/85">
+              ⏱ {hud.timeLeft}s
+            </span>
           </div>
+
           <div className="flex items-center gap-2">
-            <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-0.5 font-mono text-[10px] text-[#00FF88]">
-              ● {hud.onlineCount} Online 3D
+            <span className="rounded-full border border-[#00FF88]/30 bg-black/65 px-2.5 py-0.5 font-mono text-[10px] text-[#00FF88]">
+              ● {hud.onlineCount} Online
             </span>
             <button
               type="button"
-              onClick={onCancel}
-              className="rounded-lg border border-white/15 px-2.5 py-1 text-xs text-white/60 hover:text-white"
+              onClick={handleExit}
+              className="pointer-events-auto rounded-lg border border-white/20 bg-black/70 px-2.5 py-1 font-mono text-xs font-bold text-white/85 hover:border-rose-400 hover:text-rose-300"
             >
-              Keluar
+              ✕ Keluar
             </button>
           </div>
         </div>
-        {/* In-Match Wild Survival XP Bar */}
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-sky-400 to-[#00FF88] transition-all"
-            style={{ width: `${hud.xpPct}%` }}
-          />
+
+        {/* XP Bar right below HUD */}
+        <div className="pointer-events-none absolute inset-x-0 top-11 z-20 px-4">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-sky-400 to-[#00FF88] transition-all"
+              style={{ width: `${hud.xpPct}%` }}
+            />
+          </div>
         </div>
-      </div>
 
-      {/* 3D Isometric WebGL Stage */}
-      <div className="relative overflow-hidden rounded-3xl border border-[#00FF88]/40 bg-[#040B08] shadow-[0_0_50px_-15px_rgba(0,255,136,0.3)]">
-        <div ref={mountRef} className="h-[390px] w-full touch-none sm:h-[460px]" />
+        {/* 2D High-Polish Canvas */}
+        <canvas
+          ref={canvasRef}
+          width={960}
+          height={540}
+          className="h-full w-full touch-none object-cover"
+        />
 
-        {/* Live Arena Top 5 */}
+        {/* Live Top 5 */}
         {phase === "playing" && livePeers.length > 0 ? (
-          <div className="pointer-events-none absolute right-3 top-3 rounded-xl border border-white/10 bg-black/65 px-3 py-2 backdrop-blur-sm">
-            <p className="font-mono text-[9px] uppercase tracking-wider text-[#00FF88]">
-              3D Arena Top 5
-            </p>
-            <div className="mt-1 space-y-0.5 font-mono text-[10px]">
+          <div className="pointer-events-none absolute right-3 top-14 z-10 rounded-xl border border-white/10 bg-black/60 px-2.5 py-1.5 backdrop-blur-sm">
+            <p className="font-mono text-[9px] uppercase tracking-wider text-[#00FF88]">Top 5</p>
+            <div className="mt-0.5 space-y-0.5 font-mono text-[10px]">
               {livePeers.map((p, idx) => (
                 <div
                   key={idx}
@@ -841,51 +949,58 @@ export function AiArenaGame({
           </div>
         ) : null}
 
-        {/* WILD SURVIVAL IN-MATCH SKILL UPGRADE PICKER */}
+        {/* Wild Survival Skill Upgrade Picker */}
         {skillChoices ? (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 p-5 backdrop-blur-sm">
-            <p className="font-mono text-[11px] uppercase tracking-[0.25em] text-[#00FF88]">
-              ⚡ LEVEL UP ARENA · PILIH 1 SKILL UPGRADE
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/82 p-4 backdrop-blur-sm">
+            <p className="font-mono text-xs uppercase tracking-[0.22em] text-[#00FF88]">
+              ⚡ LEVEL UP · PILIH 1 SKILL UPGRADE
             </p>
-            <div className="mt-4 grid w-full max-w-xl gap-3 sm:grid-cols-3">
+            <div className="mt-3 grid w-full max-w-xl grid-cols-3 gap-2.5">
               {skillChoices.map((sk) => (
                 <button
                   key={sk.id}
                   type="button"
                   onClick={() => pickSkill(sk.id)}
-                  className="flex flex-col items-center rounded-2xl border border-[#00FF88]/45 bg-[#071911] p-4 text-center transition hover:scale-105 hover:border-[#00FF88] hover:bg-[#0D2B1D]"
+                  className="flex flex-col items-center rounded-2xl border border-[#00FF88]/45 bg-[#071911] p-3 text-center transition hover:scale-105 hover:border-[#00FF88]"
                 >
-                  <span className="text-3xl">{sk.icon}</span>
-                  <p className="mt-2 text-sm font-black text-white">{sk.title}</p>
-                  <p className="mt-1 text-[11px] text-white/65">{sk.desc}</p>
+                  <span className="text-2xl">{sk.icon}</span>
+                  <p className="mt-1.5 text-xs font-black text-white">{sk.title}</p>
+                  <p className="mt-1 text-[10px] text-white/65">{sk.desc}</p>
                 </button>
               ))}
             </div>
           </div>
         ) : null}
 
-        {/* Ready Overlay */}
+        {/* Ready Screen */}
         {phase === "ready" ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#040B08]/88 p-6 text-center backdrop-blur-sm">
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#040B08]/92 p-6 text-center backdrop-blur-sm">
             <span className="rounded-full border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-1 font-mono text-[10px] font-bold text-[#00FF88]">
-              3D ISOMETRIC WILD SURVIVAL · MULTIPLAYER
+              2D LANDSCAPE ARENA · FLOATING JOYSTICK
             </span>
-            <h3 className="mt-3 text-2xl font-black text-white sm:text-3xl">
-              ⚔️ AI Arena.io 3D
-            </h3>
+            <h3 className="mt-3 text-2xl font-black text-white sm:text-3xl">⚔️ AI Arena.io</h3>
             <p className="mt-2 max-w-md text-xs leading-relaxed text-white/75">
-              Kendalikan <strong>{petName}</strong> pakai <strong>Sentuh/Drag (HP)</strong> atau{" "}
-              <strong>WASD / Klik-Tahan (Desktop)</strong>. Drone AI 3D menembak laser otomatis — kumpulkan{" "}
-              <strong className="text-sky-300">Gem XP Biru</strong> untuk pilih Upgrade Skill &amp; sabet{" "}
+              Sentuh &amp; geser layar di mana saja — <strong>Virtual Joystick otomatis mengikuti jarimu</strong>{" "}
+              (atau pakai WASD di desktop)! Drone AI menembak laser otomatis, kumpulkan{" "}
+              <strong className="text-sky-300">XP Biru</strong> untuk upgrade skill &amp; sabet{" "}
               <strong className="text-amber-300">XCoin Emas</strong>!
             </p>
-            <button
-              type="button"
-              onClick={() => setPhase("playing")}
-              className="mt-5 rounded-xl bg-[#00FF88] px-7 py-3 text-sm font-black text-[#050A07] shadow-[0_0_25px_rgba(0,255,136,0.4)] transition hover:scale-105 hover:bg-[#5cffb3]"
-            >
-              Masuk Arena 3D →
-            </button>
+            <div className="mt-5 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={enterLandscapeAndStart}
+                className="rounded-xl bg-[#00FF88] px-7 py-3 text-sm font-black text-[#050A07] shadow-[0_0_25px_rgba(0,255,136,0.45)] transition hover:scale-105 hover:bg-[#5cffb3]"
+              >
+                Masuk Arena Landscape →
+              </button>
+              <button
+                type="button"
+                onClick={handleExit}
+                className="rounded-xl border border-white/15 px-4 py-3 text-xs font-semibold text-white/65 hover:text-white"
+              >
+                Batal
+              </button>
+            </div>
           </div>
         ) : null}
       </div>

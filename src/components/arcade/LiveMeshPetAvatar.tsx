@@ -1,22 +1,40 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  PET_ACCESSORY_CATALOG,
-  petSpriteUrl,
-  type PetSpecies,
-} from "@/lib/xindepet";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playPetVoice } from "@/lib/pet-sounds";
 
 /**
- * Live2D-style Canvas Mesh Deformation Animator for the EXACT original Cyber Pet artwork!
- * - Uses 100% of the user's real artwork (/pets/{species}-s{stage}.webp)
- * - Deforms horizontal mesh strips at 60fps:
- *     * Top zone (ears/horns/head): organic sway & excited ear-wiggle
- *     * Middle zone (chest/torso): living breathing expansion
- *     * Bottom zone (legs/paws): elastic squash-and-stretch + bounce jump when tapped!
- * - Also renders subtle floating neon energy particles, holo scanline, and equipped accessories.
- * - Video-ready: if `videoSrc` is supplied (e.g. Kling/Veo loop), plays seamlessly.
+ * Calibrated anchor points (normalized 0..1 on the 320x268 canvas) for all 12 Cyber Pets
+ * so equipped accessories (Neon Crown, Cyber Visor, Founder Hoodie) actually sit ON the pet's
+ * head, eyes, and torso — and move dynamically with the pet's animation!
+ */
+const PET_ANCHORS: Record<
+  PetSpecies,
+  { crownX: number; crownY: number; visorX: number; visorY: number; torsoY: number }
+> = {
+  tikus: { crownX: 0.45, crownY: 0.17, visorX: 0.45, visorY: 0.36, torsoY: 0.66 },
+  kerbau: { crownX: 0.38, crownY: 0.16, visorX: 0.38, visorY: 0.34, torsoY: 0.62 },
+  macan: { crownX: 0.36, crownY: 0.16, visorX: 0.36, visorY: 0.34, torsoY: 0.62 },
+  kelinci: { crownX: 0.43, crownY: 0.25, visorX: 0.43, visorY: 0.48, torsoY: 0.72 },
+  naga: { crownX: 0.63, crownY: 0.14, visorX: 0.66, visorY: 0.31, torsoY: 0.62 },
+  ular: { crownX: 0.45, crownY: 0.14, visorX: 0.45, visorY: 0.3, torsoY: 0.65 },
+  kuda: { crownX: 0.36, crownY: 0.14, visorX: 0.36, visorY: 0.3, torsoY: 0.6 },
+  kambing: { crownX: 0.36, crownY: 0.16, visorX: 0.36, visorY: 0.35, torsoY: 0.62 },
+  monyet: { crownX: 0.48, crownY: 0.14, visorX: 0.48, visorY: 0.34, torsoY: 0.64 },
+  ayam: { crownX: 0.41, crownY: 0.12, visorX: 0.42, visorY: 0.3, torsoY: 0.64 },
+  anjing: { crownX: 0.42, crownY: 0.16, visorX: 0.42, visorY: 0.36, torsoY: 0.65 },
+  babi: { crownX: 0.38, crownY: 0.22, visorX: 0.38, visorY: 0.42, torsoY: 0.66 },
+};
+
+/**
+ * Dual-Mode Cyber Pet Stage:
+ * 1) Automatically loads real rigged 3D model `/pets/{species}-s{stage}.glb` (Three.js GLTFLoader +
+ *    360° orbit + animation clips + real 3D Crown/Visor/Aura attachments) whenever a .glb file exists!
+ * 2) Otherwise renders the user's exact original artwork with 60fps Live Mesh deformation AND draws
+ *    equipped accessories (Crown, Visor, Hoodie, Matrix Aura) directly ON the pet's head/eyes/torso!
  */
 export function LiveMeshPetAvatar({
   species,
@@ -27,7 +45,7 @@ export function LiveMeshPetAvatar({
   size = 260,
   celebrating = false,
   muted = false,
-  videoSrc,
+  glbUrl,
 }: {
   species: PetSpecies;
   stage?: 1 | 2 | 3 | number;
@@ -37,30 +55,183 @@ export function LiveMeshPetAvatar({
   size?: number;
   celebrating?: boolean;
   muted?: boolean;
-  videoSrc?: string;
+  glbUrl?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const glbMountRef = useRef<HTMLDivElement>(null);
   const excitedUntilRef = useRef(0);
   const [excited, setExcited] = useState(false);
   const [burstKey, setBurstKey] = useState(0);
+  const [hasGlb, setHasGlb] = useState(false);
 
   const starving = !isDead && hunger < 30;
+  const hasVisor = equippedAccessories.includes("cyber_visor");
+  const hasCrown = equippedAccessories.includes("neon_crown");
+  const hasHoodie = equippedAccessories.includes("founder_hoodie");
   const hasAura = equippedAccessories.includes("matrix_aura") || stage >= 3;
-  const spriteSrc = petSpriteUrl(species, stage);
 
-  const equippedIcons = equippedAccessories
-    .filter((id) => id !== "matrix_aura")
-    .map((id) => PET_ACCESSORY_CATALOG.find((a) => a.id === id))
-    .filter(Boolean);
+  const safeStage = stage >= 3 ? 3 : stage === 2 ? 2 : 1;
+  const spriteSrc = petSpriteUrl(species, safeStage);
+  const autoGlbPath = glbUrl || `/pets/${species}-s${safeStage}.glb`;
 
   useEffect(() => {
-    if (celebrating) {
-      excitedUntilRef.current = performance.now() + 1400;
-    }
+    if (celebrating) excitedUntilRef.current = performance.now() + 1400;
   }, [celebrating]);
 
+  // 1. Auto-detect if a real 3D .glb model exists in public/pets/{species}-s{stage}.glb
   useEffect(() => {
-    if (videoSrc) return;
+    let cancelled = false;
+    setHasGlb(false);
+    fetch(autoGlbPath, { method: "HEAD" })
+      .then((res) => {
+        if (!cancelled && res.ok) setHasGlb(true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [autoGlbPath]);
+
+  // 2. Real Three.js 3D GLB Viewer (activates automatically when .glb file is present!)
+  useEffect(() => {
+    if (!hasGlb) return;
+    const container = glbMountRef.current;
+    if (!container) return;
+
+    const w = container.clientWidth || 320;
+    const h = container.clientHeight || 268;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x040d09);
+
+    const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+    camera.position.set(0, 1.35, 3.6);
+    camera.lookAt(0, 0.8, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer.setSize(w, h);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 1.0));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.4);
+    keyLight.position.set(4, 6, 5);
+    scene.add(keyLight);
+    const rimLight = new THREE.PointLight(0x00ff88, 3.0, 12);
+    rimLight.position.set(-2.5, 2.5, -2);
+    scene.add(rimLight);
+
+    // Pedestal ring
+    const pad = new THREE.Mesh(
+      new THREE.RingGeometry(0.7, 1.05, 36),
+      new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide, transparent: true, opacity: 0.6 }),
+    );
+    pad.rotation.x = -Math.PI / 2;
+    scene.add(pad);
+
+    const rootGroup = new THREE.Group();
+    scene.add(rootGroup);
+
+    // 3D Accessories attached directly on the 3D pet rig!
+    if (hasCrown) {
+      const crown = new THREE.Mesh(
+        new THREE.TorusGeometry(0.26, 0.055, 10, 24),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.6, metalness: 0.9 }),
+      );
+      crown.rotation.x = Math.PI / 2;
+      crown.position.set(0, 1.72, 0);
+      rootGroup.add(crown);
+    }
+    if (hasVisor) {
+      const visor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.14, 0.18),
+        new THREE.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: 0.9 }),
+      );
+      visor.position.set(0, 1.38, 0.42);
+      rootGroup.add(visor);
+    }
+    if (hasAura) {
+      const auraRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.15, 0.025, 8, 48),
+        new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.7 }),
+      );
+      auraRing.position.y = 0.95;
+      rootGroup.add(auraRing);
+    }
+
+    let mixer: THREE.AnimationMixer | null = null;
+    const loader = new GLTFLoader();
+    loader.load(
+      autoGlbPath,
+      (gltf) => {
+        const model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(model);
+        const sz = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(sz.x, sz.y, sz.z) || 1;
+        const scale = 1.65 / maxDim;
+        model.scale.setScalar(scale);
+        const center = box.getCenter(new THREE.Vector3());
+        model.position.set(-center.x * scale, -box.min.y * scale + 0.02, -center.z * scale);
+        rootGroup.add(model);
+
+        if (gltf.animations && gltf.animations.length > 0) {
+          mixer = new THREE.AnimationMixer(model);
+          mixer.clipAction(gltf.animations[0]).play();
+        }
+      },
+      undefined,
+      () => {
+        setHasGlb(false);
+      },
+    );
+
+    // Drag to rotate 360°
+    let dragging = false;
+    let lastX = 0;
+    const domEl = renderer.domElement;
+    const onDown = (e: PointerEvent) => {
+      dragging = true;
+      lastX = e.clientX;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      rootGroup.rotation.y += (e.clientX - lastX) * 0.012;
+      lastX = e.clientX;
+    };
+    const onUp = () => {
+      dragging = false;
+    };
+    domEl.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+
+    let animId = 0;
+    let lastTs = performance.now();
+    function tick(ts: number) {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      if (mixer) mixer.update(dt);
+      if (!dragging && !isDead) rootGroup.rotation.y += dt * 0.45;
+      const isExcited = ts < excitedUntilRef.current;
+      rootGroup.position.y = isExcited ? Math.abs(Math.sin(ts / 85)) * 0.35 : 0;
+      renderer.render(scene, camera);
+      animId = requestAnimationFrame(tick);
+    }
+    animId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(animId);
+      domEl.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      renderer.dispose();
+    };
+  }, [hasGlb, autoGlbPath, hasCrown, hasVisor, hasAura, isDead]);
+
+  // 3. Fallback Live Mesh Animator + REAL On-Character Accessories drawn onto the Pet!
+  useEffect(() => {
+    if (hasGlb) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -76,7 +247,7 @@ export function LiveMeshPetAvatar({
       loaded = true;
     };
 
-    // Ambient cyber energy motes
+    const anchor = PET_ANCHORS[species] || PET_ANCHORS.naga;
     const motes = Array.from({ length: 14 }, (_, i) => ({
       x: (i * 29) % W,
       y: (i * 47) % H,
@@ -97,29 +268,22 @@ export function LiveMeshPetAvatar({
       ctx!.fillStyle = "#040D09";
       ctx!.fillRect(0, 0, W, H);
 
+      const hopY = isDead
+        ? 0
+        : isExcited
+          ? -Math.abs(Math.sin(t * 14)) * 18 * Math.min(1, exciteRemain + 0.3)
+          : Math.sin(t * 2.4) * 3.5;
+
+      const headSwayX = isDead
+        ? 0
+        : Math.sin(t * (isExcited ? 16 : 2.9)) * (isExcited ? 9 : 3.8);
+
+      const baseScaleX = isDead ? 1 : isExcited ? 1 + Math.sin(t * 18) * 0.045 : 1 + Math.sin(t * 2.4) * 0.014;
+      const baseScaleY = isDead ? 1 : isExcited ? 1 - Math.sin(t * 18) * 0.04 : 1 - Math.sin(t * 2.4) * 0.012;
+
       if (loaded && img.naturalWidth > 0) {
         const iw = img.naturalWidth;
         const ih = img.naturalHeight;
-
-        // Global hop & squash-stretch on tap!
-        const hopY = isDead
-          ? 0
-          : isExcited
-            ? -Math.abs(Math.sin(t * 14)) * 18 * Math.min(1, exciteRemain + 0.3)
-            : Math.sin(t * 2.4) * 3.5;
-
-        const baseScaleX = isDead
-          ? 1
-          : isExcited
-            ? 1 + Math.sin(t * 18) * 0.045
-            : 1 + Math.sin(t * 2.4) * 0.014;
-        const baseScaleY = isDead
-          ? 1
-          : isExcited
-            ? 1 - Math.sin(t * 18) * 0.04
-            : 1 - Math.sin(t * 2.4) * 0.012;
-
-        // Draw horizontal mesh slices with zone-specific deformation!
         const srcSliceH = ih / SLICES;
         const padX = 16;
         const padY = 14;
@@ -128,40 +292,23 @@ export function LiveMeshPetAvatar({
         const dstSliceH = drawH / SLICES;
 
         ctx!.save();
-        if (isDead) {
-          ctx!.filter = "grayscale(100%) brightness(0.65)";
-        } else if (starving) {
-          ctx!.filter = "saturate(0.85)";
-        }
+        if (isDead) ctx!.filter = "grayscale(100%) brightness(0.65)";
 
         for (let s = 0; s < SLICES; s++) {
-          const u = s / (SLICES - 1); // 0 = top (ears/horns), 0.5 = torso, 1 = bottom (legs)
-          const topWeight = Math.pow(1 - u, 1.8); // strongest at ears/head
-          const midWeight = Math.sin(u * Math.PI); // strongest at chest/belly
-          const botWeight = Math.pow(u, 1.6); // strongest at paws/legs
+          const u = s / (SLICES - 1);
+          const topWeight = Math.pow(1 - u, 1.8);
+          const midWeight = Math.sin(u * Math.PI);
+          const botWeight = Math.pow(u, 1.6);
 
           let offsetX = 0;
           let offsetY = hopY;
           let sliceScaleX = baseScaleX;
 
           if (!isDead) {
-            // Top zone (ears/horns/head): lively sway + excited wiggle
-            const earAmp = isExcited ? 11 : starving ? 2.5 : 4.2;
-            const earFreq = isExcited ? 16 : starving ? 22 : 2.9;
-            offsetX += Math.sin(t * earFreq + u * 2.5) * earAmp * topWeight;
-
-            // Middle zone (breathing chest)
+            offsetX += headSwayX * topWeight;
             sliceScaleX += Math.sin(t * 3.1) * (isExcited ? 0.04 : 0.022) * midWeight;
-
-            // Bottom zone (legs stepping / bouncing)
-            const legBounce = isExcited
-              ? Math.sin(t * 20) * 5 * botWeight
-              : Math.sin(t * 4.5 + u * 4) * 1.6 * botWeight;
-            offsetY += legBounce;
-
-            if (starving) {
-              offsetX += Math.sin(t * 32) * 2.5;
-            }
+            offsetY += (isExcited ? Math.sin(t * 20) * 5 : Math.sin(t * 4.5 + u * 4) * 1.6) * botWeight;
+            if (starving) offsetX += Math.sin(t * 32) * 2.5;
           }
 
           const wScaled = drawW * sliceScaleX;
@@ -181,18 +328,102 @@ export function LiveMeshPetAvatar({
           );
         }
         ctx!.restore();
+
+        // === DRAW EQUIPPED ACCESSORIES DIRECTLY ON THE CHARACTER! ===
+        if (!isDead) {
+          // 1. MATRIX AURA: Rotating neon energy rings around the pet!
+          if (hasAura) {
+            ctx!.save();
+            ctx!.translate(W / 2, H / 2 + hopY * 0.4);
+            ctx!.rotate(t * 0.9);
+            ctx!.strokeStyle = "rgba(0,255,136,0.55)";
+            ctx!.lineWidth = 2.5;
+            ctx!.setLineDash([12, 10]);
+            ctx!.beginPath();
+            ctx!.arc(0, 0, 114, 0, Math.PI * 2);
+            ctx!.stroke();
+            ctx!.restore();
+          }
+
+          // 2. FOUNDER HOODIE: Glowing neon cyber tech-collar & hoodie trim on torso!
+          if (hasHoodie) {
+            const tx = W * 0.5 + headSwayX * 0.35;
+            const ty = H * anchor.torsoY + hopY;
+            ctx!.save();
+            ctx!.strokeStyle = "#00FF88";
+            ctx!.fillStyle = "rgba(6, 78, 59, 0.82)";
+            ctx!.lineWidth = 2.5;
+            ctx!.beginPath();
+            ctx!.ellipse(tx, ty, 52, 14, 0, 0, Math.PI);
+            ctx!.fill();
+            ctx!.stroke();
+            // Hoodie glowing drawstrings
+            ctx!.strokeStyle = "#FFFFFF";
+            ctx!.lineWidth = 2;
+            ctx!.beginPath();
+            ctx!.moveTo(tx - 12, ty + 6);
+            ctx!.lineTo(tx - 15, ty + 24);
+            ctx!.moveTo(tx + 12, ty + 6);
+            ctx!.lineTo(tx + 15, ty + 24);
+            ctx!.stroke();
+            ctx!.restore();
+          }
+
+          // 3. CYBER VISOR: Glowing neon holographic shades right across the pet's eyes!
+          if (hasVisor) {
+            const vx = W * anchor.visorX + headSwayX * 0.8;
+            const vy = H * anchor.visorY + hopY;
+            ctx!.save();
+            ctx!.shadowColor = "#00FF88";
+            ctx!.shadowBlur = 14;
+            ctx!.fillStyle = "rgba(0, 255, 136, 0.78)";
+            ctx!.strokeStyle = "#FFFFFF";
+            ctx!.lineWidth = 2;
+            ctx!.beginPath();
+            ctx!.roundRect(vx - 32, vy - 9, 64, 18, 9);
+            ctx!.fill();
+            ctx!.stroke();
+            // Futuristic scan highlight bar inside visor
+            ctx!.fillStyle = "rgba(5, 10, 7, 0.7)";
+            ctx!.fillRect(vx - 22, vy - 2, 44, 4);
+            ctx!.restore();
+          }
+
+          // 4. NEON CROWN: Golden 3D-styled glowing crown sitting right on top of the pet's head!
+          if (hasCrown) {
+            const cx = W * anchor.crownX + headSwayX;
+            const cy = H * anchor.crownY + hopY - Math.sin(t * 4) * 2;
+            ctx!.save();
+            ctx!.translate(cx, cy);
+            ctx!.rotate(headSwayX * 0.015);
+            ctx!.shadowColor = "#FACC15";
+            ctx!.shadowBlur = 16;
+            ctx!.fillStyle = "#FACC15";
+            ctx!.strokeStyle = "#FEF08A";
+            ctx!.lineWidth = 2;
+            ctx!.beginPath();
+            ctx!.moveTo(-24, 10);
+            ctx!.lineTo(-20, -14);
+            ctx!.lineTo(-8, -2);
+            ctx!.lineTo(0, -19);
+            ctx!.lineTo(8, -2);
+            ctx!.lineTo(20, -14);
+            ctx!.lineTo(24, 10);
+            ctx!.closePath();
+            ctx!.fill();
+            ctx!.stroke();
+            // Emerald gem in crown center
+            ctx!.fillStyle = "#00FF88";
+            ctx!.beginPath();
+            ctx!.arc(0, 2, 4, 0, Math.PI * 2);
+            ctx!.fill();
+            ctx!.restore();
+          }
+        }
       }
 
-      // Floating cyber neon particles & subtle holo scanline
+      // Floating cyber motes & scanline
       if (!isDead) {
-        const scanY = ((t * 68) % (H + 60)) - 30;
-        const scanGrad = ctx!.createLinearGradient(0, scanY - 18, 0, scanY + 18);
-        scanGrad.addColorStop(0, "rgba(0,255,136,0)");
-        scanGrad.addColorStop(0.5, "rgba(0,255,136,0.12)");
-        scanGrad.addColorStop(1, "rgba(0,255,136,0)");
-        ctx!.fillStyle = scanGrad;
-        ctx!.fillRect(0, scanY - 18, W, 36);
-
         for (const m of motes) {
           m.y -= m.speed * 0.016 * (isExcited ? 2.6 : 1);
           if (m.y < -10) {
@@ -212,7 +443,7 @@ export function LiveMeshPetAvatar({
 
     animId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(animId);
-  }, [spriteSrc, isDead, starving, stage, videoSrc]);
+  }, [hasGlb, spriteSrc, species, isDead, starving, stage, hasAura, hasCrown, hasVisor, hasHoodie]);
 
   function handleTap() {
     if (isDead) return;
@@ -251,7 +482,6 @@ export function LiveMeshPetAvatar({
         }
       `}</style>
 
-      {/* Matrix Aura / Stage 3 Apex Glow */}
       {hasAura && !isDead ? (
         <div
           style={{
@@ -265,7 +495,6 @@ export function LiveMeshPetAvatar({
         />
       ) : null}
 
-      {/* Floating Sparkles on Tap */}
       {burstKey > 0 && excited ? (
         <div key={burstKey} className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center gap-4">
           {["💚", "⚡", "✨"].map((sym, i) => (
@@ -280,7 +509,6 @@ export function LiveMeshPetAvatar({
         </div>
       ) : null}
 
-      {/* Main Live-Mesh Frame */}
       <div
         className={`relative h-full w-full overflow-hidden rounded-3xl border-2 bg-[#040D09] ${
           isDead
@@ -292,47 +520,18 @@ export function LiveMeshPetAvatar({
                 : "border-[#00FF88]/50"
         }`}
       >
-        {videoSrc && !isDead ? (
-          <video
-            src={videoSrc}
-            autoPlay
-            loop
-            muted
-            playsInline
-            className="h-full w-full object-cover"
-          />
+        {hasGlb ? (
+          <div ref={glbMountRef} className="h-full w-full touch-none" />
         ) : (
-          <canvas
-            ref={canvasRef}
-            width={320}
-            height={268}
-            className="block h-full w-full"
-          />
+          <canvas ref={canvasRef} width={320} height={268} className="block h-full w-full" />
         )}
 
-        {/* Equipped Accessories */}
-        {equippedIcons.length > 0 && !isDead ? (
-          <div className="absolute left-2.5 top-2.5 flex gap-1">
-            {equippedIcons.map((acc) => (
-              <span
-                key={acc!.id}
-                title={acc!.name}
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#00FF88]/45 bg-black/75 text-sm backdrop-blur-sm"
-              >
-                {acc!.icon}
-              </span>
-            ))}
-          </div>
-        ) : null}
-
-        {/* Interactive Pill */}
         {!isDead ? (
           <span className="pointer-events-none absolute bottom-2.5 left-2.5 rounded-full border border-[#00FF88]/35 bg-black/70 px-2.5 py-0.5 font-mono text-[9px] text-[#00FF88] backdrop-blur-sm">
-            {excited ? "💚 Happy!" : "👆 Tap Pet"}
+            {hasGlb ? "🔄 3D Model · Drag 360°" : excited ? "💚 Happy!" : "👆 Tap Pet"}
           </span>
         ) : null}
 
-        {/* Stage Pill */}
         <span
           className={`pointer-events-none absolute bottom-2.5 right-2.5 rounded-md border px-2 py-0.5 font-mono text-[9px] font-black backdrop-blur-sm ${
             stage >= 3
@@ -343,14 +542,12 @@ export function LiveMeshPetAvatar({
           {stage >= 3 ? "APEX" : `EVO ${stage}`}
         </span>
 
-        {/* Starving Badge */}
         {starving ? (
           <span className="pointer-events-none absolute right-2.5 top-2.5 animate-pulse rounded-md border border-rose-400 bg-rose-600/90 px-2 py-0.5 font-mono text-[9px] font-black text-white">
             🍖 LAPAR!
           </span>
         ) : null}
 
-        {/* Dead Overlay */}
         {isDead ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/65 backdrop-blur-[1px]">
             <span className="text-4xl">💀</span>

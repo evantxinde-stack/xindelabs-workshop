@@ -148,19 +148,28 @@ test("Phase 23: XindePet routes, reborn action, lead dedupe, and Admin Arcade ex
   assert.doesNotMatch(playClient, /📖 Story/);
   assert.doesNotMatch(playClient, /📖 Prolog/);
 
+  const liveMesh = fs.readFileSync(
+    path.join(root, "src/components/arcade/LiveMeshPetAvatar.tsx"),
+    "utf8",
+  );
+  assert.match(liveMesh, /GLTFLoader/);
+  assert.match(liveMesh, /PET_ANCHORS/);
+
   const cyberDash = fs.readFileSync(
     path.join(root, "src/components/arcade/CyberDashGame.tsx"),
     "utf8",
   );
   assert.match(cyberDash, /from "three"/);
   assert.match(cyberDash, /WebGLRenderer/);
+  assert.match(cyberDash, /100dvh/);
 
   const aiArena = fs.readFileSync(
     path.join(root, "src/components/arcade/AiArenaGame.tsx"),
     "utf8",
   );
-  assert.match(aiArena, /from "three"/);
   assert.match(aiArena, /SKILL_POOL/);
+  assert.match(aiArena, /JOYSTICK/);
+  assert.match(aiArena, /forceRotate/);
 
   const shareModal = fs.readFileSync(
     path.join(root, "src/components/arcade/SharePetModal.tsx"),

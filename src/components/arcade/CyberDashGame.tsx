@@ -63,10 +63,12 @@ export function CyberDashGame({
     scene.background = new THREE.Color(0x040b08);
     scene.fog = new THREE.FogExp2(0x040b08, 0.022);
 
-    const width = container.clientWidth || 640;
-    const height = container.clientHeight || 420;
-    const camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 140);
-    camera.position.set(0, 4.4, 7.6);
+    const width = container.clientWidth || 420;
+    const height = container.clientHeight || 740;
+    const aspect = width / height;
+    // Wider vertical FOV on tall portrait phone screens so all 3 lanes stay crisp and readable!
+    const camera = new THREE.PerspectiveCamera(aspect < 0.85 ? 74 : 62, aspect, 0.1, 140);
+    camera.position.set(0, aspect < 0.85 ? 5.2 : 4.4, aspect < 0.85 ? 9.2 : 7.6);
     camera.lookAt(0, 1.4, -10);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -383,9 +385,11 @@ export function CyberDashGame({
 
     const onResize = () => {
       if (!container) return;
-      const w = container.clientWidth || 640;
-      const h = container.clientHeight || 420;
-      camera.aspect = w / h;
+      const w = container.clientWidth || 420;
+      const h = container.clientHeight || 740;
+      const a = w / h;
+      camera.fov = a < 0.85 ? 74 : 62;
+      camera.aspect = a;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
@@ -560,84 +564,79 @@ export function CyberDashGame({
   }, [phase, species, stage, onFinish]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#163020] bg-[#07130D] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-          <span className="text-amber-300">
-            🪙 {hud.coins} XCoin{eventMultiplier > 1 ? ` (x${eventMultiplier})` : ""}
-          </span>
-          <span className="text-white/80">Skor {hud.score}</span>
-          <span className="text-sky-300">{hud.shield ? "⚡ Shield Aktif" : `Speed ${hud.speed}x`}</span>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#020705] sm:p-4">
+      {/* Fullscreen Portrait Phone Frame (Edge-to-Edge on Mobile, 9:16 Cabinet on Desktop) */}
+      <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#040B08] sm:h-[92dvh] sm:max-w-[440px] sm:rounded-3xl sm:border-2 sm:border-[#00FF88]/40 sm:shadow-[0_0_60px_-15px_rgba(0,255,136,0.35)]">
+        {/* Floating Top Subway-Surfers Style HUD */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-black/80 via-black/35 to-transparent p-3.5 pt-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/45 bg-black/65 px-3 py-1 font-mono text-xs font-black text-amber-300 backdrop-blur-md">
+              <span>🪙 {hud.coins} XCoin</span>
+              {eventMultiplier > 1 ? (
+                <span className="rounded bg-amber-400 px-1 text-[9px] text-black">
+                  x{eventMultiplier}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2 font-mono text-[11px] text-white/85 drop-shadow">
+              <span className="rounded-md bg-black/55 px-2 py-0.5">SKOR {hud.score}</span>
+              <span className="rounded-md bg-black/55 px-2 py-0.5 text-sky-300">
+                {hud.shield ? "⚡ SHIELD" : `${hud.speed}x`}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onCancel}
+            className="pointer-events-auto rounded-xl border border-white/20 bg-black/65 px-3 py-1.5 font-mono text-xs font-bold text-white/85 backdrop-blur-md hover:border-rose-400 hover:text-rose-300"
+          >
+            ✕ Keluar
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg border border-white/15 px-2.5 py-1 text-xs text-white/60 hover:text-white"
-        >
-          Keluar
-        </button>
-      </div>
 
-      <div className="relative overflow-hidden rounded-3xl border border-[#00FF88]/40 bg-[#040B08] shadow-[0_0_50px_-15px_rgba(0,255,136,0.3)]">
-        <div ref={mountRef} className="h-[380px] w-full touch-none sm:h-[450px]" />
+        {/* 3D Portrait WebGL Canvas */}
+        <div ref={mountRef} className="h-full w-full flex-1 touch-none" />
 
-        {phase === "ready" ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#040B08]/88 p-6 text-center backdrop-blur-sm">
-            <span className="rounded-full border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-1 font-mono text-[10px] font-bold text-[#00FF88]">
-              3D WEBGL RUNNER · SUBWAY STYLE
+        {/* Subtle Bottom Swipe Hint while playing */}
+        {phase === "playing" ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center">
+            <span className="rounded-full border border-white/10 bg-black/50 px-3.5 py-1 font-mono text-[10px] text-white/60 backdrop-blur-sm">
+              Swipe ← → Jalur · ↑ Lompat · ↓ Slide
             </span>
-            <h3 className="mt-3 text-2xl font-black text-white sm:text-3xl">
-              🏃 Cyber Dash 3D
-            </h3>
-            <p className="mt-2 max-w-md text-xs leading-relaxed text-white/75">
-              Meluncur dengan <strong>{petName}</strong> di kota cyberpunk 3D!{" "}
-              <strong>Swipe ← →</strong> pindah jalur, <strong>Swipe ↑ / Spasi</strong> lompat barrier oranye,{" "}
-              <strong>Swipe ↓</strong> slide di bawah laser merah, dan hindari kereta cyber!
+          </div>
+        ) : null}
+
+        {/* Portrait Ready Screen */}
+        {phase === "ready" ? (
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#040B08]/90 p-6 text-center backdrop-blur-sm">
+            <span className="rounded-full border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-1 font-mono text-[10px] font-bold text-[#00FF88]">
+              PORTRAIT 3D RUNNER · SUBWAY STYLE
+            </span>
+            <h3 className="mt-4 text-3xl font-black text-white">🏃 Cyber Dash 3D</h3>
+            <p className="mt-3 max-w-xs text-xs leading-relaxed text-white/75">
+              Meluncur vertikal penuh di layar HP bersama <strong>{petName}</strong>!
+              <br />
+              <strong>Swipe ← →</strong> pindah jalur · <strong>Swipe ↑</strong> lompat barrier oranye ·{" "}
+              <strong>Swipe ↓</strong> slide di bawah laser merah!
             </p>
             <button
               type="button"
               onClick={() => setPhase("playing")}
-              className="mt-5 rounded-xl bg-[#00FF88] px-7 py-3 text-sm font-black text-[#050A07] shadow-[0_0_25px_rgba(0,255,136,0.4)] transition hover:scale-105 hover:bg-[#5cffb3]"
+              className="mt-6 w-full max-w-xs rounded-2xl bg-[#00FF88] py-3.5 text-sm font-black text-[#050A07] shadow-[0_0_28px_rgba(0,255,136,0.45)] transition hover:scale-[1.02] hover:bg-[#5cffb3]"
             >
-              Mulai Sprint 3D →
+              MULAI SPRINT 3D →
+            </button>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="mt-3 font-mono text-xs text-white/50 hover:text-white"
+            >
+              Kembali ke Hub
             </button>
           </div>
         ) : null}
       </div>
-
-      {/* Mobile Ergonomic 4-Way Touch Controls */}
-      {phase === "playing" ? (
-        <div className="grid grid-cols-4 gap-2 sm:hidden">
-          <button
-            type="button"
-            onClick={() => actionsRef.current.moveLane(-1)}
-            className="rounded-2xl border border-[#00FF88]/35 bg-[#0A140E] py-3.5 font-mono text-base font-bold text-[#00FF88] active:bg-[#00FF88]/20"
-          >
-            ←
-          </button>
-          <button
-            type="button"
-            onClick={() => actionsRef.current.jump()}
-            className="rounded-2xl border border-amber-400/40 bg-[#0A140E] py-3.5 font-mono text-xs font-black text-amber-300 active:bg-amber-400/20"
-          >
-            ↑ LOMPAT
-          </button>
-          <button
-            type="button"
-            onClick={() => actionsRef.current.slide()}
-            className="rounded-2xl border border-sky-400/40 bg-[#0A140E] py-3.5 font-mono text-xs font-black text-sky-300 active:bg-sky-400/20"
-          >
-            ↓ SLIDE
-          </button>
-          <button
-            type="button"
-            onClick={() => actionsRef.current.moveLane(1)}
-            className="rounded-2xl border border-[#00FF88]/35 bg-[#0A140E] py-3.5 font-mono text-base font-bold text-[#00FF88] active:bg-[#00FF88]/20"
-          >
-            →
-          </button>
-        </div>
-      ) : null}
     </div>
   );
 }
