@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
       totalCoinsEarned: p.totalCoinsEarned,
       gamesPlayed: p.gamesPlayed,
       modulesCount: p.unlockedModules?.length || 0,
-      stageTitle: computePetStage(p.unlockedModules?.length || 0).title,
+      stageTitle: computePetStage(p.xp || 0).title,
       updatedAt: p.updatedAt,
     }));
 

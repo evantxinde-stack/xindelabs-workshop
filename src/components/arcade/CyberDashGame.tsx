@@ -31,7 +31,12 @@ export function CyberDashGame({
   const [phase, setPhase] = useState<"ready" | "playing" | "ended">("ready");
   const [hud, setHud] = useState({ coins: 0, score: 0, shield: false, speed: 1 });
 
-  const playerColor = species === "neko" ? "#38BDF8" : species === "dragon" ? "#FACC15" : "#00FF88";
+  const playerColor =
+    species === "naga" || species === "ular" || species === "tikus"
+      ? "#00FF88"
+      : species === "macan" || species === "ayam" || species === "babi"
+        ? "#FACC15"
+        : "#38BDF8";
 
   function moveLane(delta: -1 | 1) {
     laneRef.current = Math.max(0, Math.min(2, laneRef.current + delta));

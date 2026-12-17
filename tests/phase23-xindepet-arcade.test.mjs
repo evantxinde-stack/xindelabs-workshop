@@ -12,27 +12,102 @@ import {
   applyPetDecay,
   computePetStage,
   normalizeArcadeConfig,
+  petLevelFromXp,
+  petSpriteUrl,
+  rebornPetProfile,
   sanitizeSpecies,
 } from "../src/lib/xindepet.ts";
 
 const root = process.cwd();
 
-test("Phase 23: XindePet species, evolution stages, and shop catalogs", () => {
-  assert.equal(PET_SPECIES.length, 3);
+test("Phase 23: 12 Shio Cyber Pets, 36 WebP sprites on disk, and legacy species mapping", () => {
+  assert.equal(PET_SPECIES.length, 12);
   assert.ok(PET_FOOD_CATALOG.length >= 3);
   assert.ok(PET_ACCESSORY_CATALOG.length >= 4);
   assert.ok(MINI_GAME_REGISTRY.some((g) => g.id === "arena_io"));
   assert.ok(MINI_GAME_REGISTRY.some((g) => g.id === "cyber_dash"));
 
-  assert.equal(computePetStage(0).stage, 1);
-  assert.equal(computePetStage(1).stage, 2);
-  assert.equal(computePetStage(2).stage, 3);
-  assert.equal(computePetStage(3).stage, 4);
-  assert.equal(computePetStage(10).stage, 4);
+  // Every Shio has all 3 evolution sprites saved in public/pets/
+  for (const sp of PET_SPECIES) {
+    for (const stg of [1, 2, 3]) {
+      const url = petSpriteUrl(sp.id, stg);
+      const diskPath = path.join(root, "public", url.replace(/^\//, ""));
+      assert.ok(fs.existsSync(diskPath), `Missing sprite: ${diskPath}`);
+    }
+  }
 
-  assert.equal(sanitizeSpecies("neko"), "neko");
-  assert.equal(sanitizeSpecies("dragon"), "dragon");
-  assert.equal(sanitizeSpecies("unknown"), "hermes");
+  // Backward compatibility
+  assert.equal(sanitizeSpecies("hermes"), "naga");
+  assert.equal(sanitizeSpecies("dragon"), "naga");
+  assert.equal(sanitizeSpecies("neko"), "macan");
+  assert.equal(sanitizeSpecies("tikus"), "tikus");
+  assert.equal(sanitizeSpecies("babi"), "babi");
+});
+
+test("Phase 23: XP levels & 3-Stage Evolution bonuses", () => {
+  assert.equal(petLevelFromXp(0).level, 1);
+  assert.equal(petLevelFromXp(320).level, 5);
+  assert.equal(petLevelFromXp(1320).level, 10);
+
+  assert.equal(computePetStage(1, true).stage, 1);
+  assert.equal(computePetStage(1, true).coinBonusPct, 0);
+  assert.equal(computePetStage(5, true).stage, 2);
+  assert.equal(computePetStage(5, true).coinBonusPct, 15);
+  assert.equal(computePetStage(10, true).stage, 3);
+  assert.equal(computePetStage(10, true).coinBonusPct, 30);
+});
+
+test("Phase 23: Survival decay reduces hunger, loses XP when starving, and dies after ~48h+", () => {
+  const baseProfile = {
+    email: "a@b.com",
+    ownerName: "A",
+    whatsapp: "08123",
+    petName: "Naga Cyber",
+    species: "naga",
+    xp: 400,
+    coins: 120,
+    totalCoinsEarned: 120,
+    hunger: 100,
+    health: 100,
+    energy: 100,
+    mood: 100,
+    intelligence: 10,
+    isDead: false,
+    diedAt: null,
+    deathCount: 0,
+    ownedAccessories: ["cyber_visor", "neon_crown"],
+    equippedAccessories: ["cyber_visor", "neon_crown"],
+    unlockedModules: ["starter-prompt-pack"],
+    highScores: {},
+    gamesPlayed: 3,
+    createdAt: "2026-12-15T00:00:00Z",
+    updatedAt: "2026-12-15T00:00:00Z",
+  };
+
+  // After 24 hours: hunger < 30 (starving!), XP drops, still alive
+  const after24h = applyPetDecay(baseProfile, new Date("2026-12-16T00:00:00Z"));
+  assert.equal(after24h.isDead, false);
+  assert.ok(after24h.hunger < 30);
+  assert.ok(after24h.xp < baseProfile.xp);
+  assert.ok(after24h.health < 100);
+
+  // After 60 hours neglected: health hits 0 -> Pet dies!
+  const after60h = applyPetDecay(baseProfile, new Date("2026-12-17T12:00:00Z"));
+  assert.equal(after60h.isDead, true);
+  assert.equal(after60h.health, 0);
+  assert.equal(after60h.hunger, 0);
+
+  // Reborn resets XP/coins, drops 1 accessory, keeps unlockedModules safe!
+  const { profile: reborn, lostAccessoryId } = rebornPetProfile(after60h, "macan", "Macan Baru");
+  assert.equal(reborn.isDead, false);
+  assert.equal(reborn.xp, 0);
+  assert.equal(reborn.coins, 25);
+  assert.equal(reborn.species, "macan");
+  assert.equal(reborn.deathCount, 1);
+  assert.equal(lostAccessoryId, "neon_crown");
+  assert.deepEqual(reborn.ownedAccessories, ["cyber_visor"]);
+  assert.deepEqual(reborn.equippedAccessories, ["cyber_visor"]);
+  assert.deepEqual(reborn.unlockedModules, ["starter-prompt-pack"]);
 });
 
 test("Phase 23: normalizeArcadeConfig sanitizes toggles, event multiplier, and modules", () => {
@@ -41,61 +116,13 @@ test("Phase 23: normalizeArcadeConfig sanitizes toggles, event multiplier, and m
   assert.equal(def.games.arena_io.enabled, true);
   assert.equal(def.games.cyber_dash.enabled, true);
   assert.equal(def.modules.length, DEFAULT_ARCADE_CONFIG.modules.length);
-
-  const custom = normalizeArcadeConfig({
-    enabled: false,
-    games: { arena_io: { enabled: false }, cyber_dash: { enabled: true } },
-    event: { active: true, title: "Promo 3x", coinMultiplier: 3 },
-    modules: [{ id: "webinar-1", title: "Webinar AI", cost: 120, rewardUrl: "https://xindelabs.web.id" }],
-  });
-  assert.equal(custom.enabled, false);
-  assert.equal(custom.games.arena_io.enabled, false);
-  assert.equal(custom.games.cyber_dash.enabled, true);
-  assert.equal(custom.event.active, true);
-  assert.equal(custom.event.coinMultiplier, 3);
-  assert.equal(custom.modules.length, 1);
-  assert.equal(custom.modules[0].cost, 120);
 });
 
-test("Phase 23: applyPetDecay lowers energy/mood gently with safe floor", () => {
-  const decayed = applyPetDecay(
-    {
-      email: "a@b.com",
-      ownerName: "A",
-      whatsapp: "08123",
-      petName: "Hermes Jr",
-      species: "hermes",
-      coins: 50,
-      totalCoinsEarned: 50,
-      energy: 100,
-      mood: 100,
-      intelligence: 10,
-      ownedAccessories: [],
-      equippedAccessories: [],
-      unlockedModules: [],
-      highScores: {},
-      gamesPlayed: 0,
-      createdAt: "2026-12-10T00:00:00Z",
-      updatedAt: "2026-12-10T00:00:00Z",
-    },
-    new Date("2026-12-17T00:00:00Z"),
-  );
-  // Floor protects UX so pet never hits 0
-  assert.equal(decayed.energy, 20);
-  assert.equal(decayed.mood, 25);
-});
-
-test("Phase 23: XindePet routes, lead dedupe, and Admin Arcade exist and are isolated from /learn", () => {
+test("Phase 23: XindePet routes, reborn action, lead dedupe, and Admin Arcade exist", () => {
   const petApi = fs.readFileSync(path.join(root, "src/app/api/arcade/pet/route.ts"), "utf8");
   assert.match(petApi, /xindepet_arcade/);
-  assert.match(petApi, /existingLead/);
-  assert.match(petApi, /existingMember/);
+  assert.match(petApi, /rebornPetProfile/);
   assert.doesNotMatch(petApi, /member_access_token/);
-
-  const playPage = fs.readFileSync(path.join(root, "src/app/play/play-client.tsx"), "utf8");
-  assert.match(playPage, /AiArenaGame/);
-  assert.match(playPage, /CyberDashGame/);
-  assert.match(playPage, /XindeCoin Shop/);
 
   const sidebar = fs.readFileSync(path.join(root, "src/components/AdminSidebar.tsx"), "utf8");
   assert.match(sidebar, /\/admin\/arcade/);

@@ -55,7 +55,12 @@ export function AiArenaGame({
   const [hud, setHud] = useState({ hp: 100, coins: 0, score: 0, timeLeft: 45, agents: 2, onlineCount: 1 });
   const [livePeers, setLivePeers] = useState<{ name: string; score: number; isSelf?: boolean }[]>([]);
 
-  const playerColor = species === "neko" ? "#38BDF8" : species === "dragon" ? "#FACC15" : "#00FF88";
+  const playerColor =
+    species === "naga" || species === "ular" || species === "tikus"
+      ? "#00FF88"
+      : species === "macan" || species === "ayam" || species === "babi"
+        ? "#FACC15"
+        : "#38BDF8";
 
   useEffect(() => {
     if (phase !== "playing") return;

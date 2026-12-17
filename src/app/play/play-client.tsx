@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   computePetStage,
+  getSpeciesDef,
   MINI_GAME_REGISTRY,
   PET_ACCESSORY_CATALOG,
   PET_FOOD_CATALOG,
   PET_SPECIES,
+  petLevelFromXp,
   type ArcadeConfig,
   type ArcadeModuleReward,
   type MiniGameId,
@@ -23,8 +25,11 @@ type LeaderboardRow = {
   petName: string;
   ownerName: string;
   species: PetSpecies;
-  stage: number;
+  level: number;
+  xp: number;
+  stage: 1 | 2 | 3;
   stageTitle: string;
+  isDead?: boolean;
   totalCoinsEarned: number;
   modulesCount: number;
   gamesPlayed: number;
@@ -39,10 +44,10 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [booting, setBooting] = useState(true);
 
-  // Adoption form
+  // Adoption / Reborn form
   const [returningMode, setReturningMode] = useState(false);
-  const [species, setSpecies] = useState<PetSpecies>("hermes");
-  const [petName, setPetName] = useState("Hermes Jr");
+  const [species, setSpecies] = useState<PetSpecies>("naga");
+  const [petName, setPetName] = useState("Naga Cyber");
   const [ownerName, setOwnerName] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -54,16 +59,23 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
   const [activeGame, setActiveGame] = useState<MiniGameId | null>(null);
   const [toast, setToast] = useState<string>("");
   const [celebrating, setCelebrating] = useState(false);
+  const [evolutionModal, setEvolutionModal] = useState<{
+    species: PetSpecies;
+    petName: string;
+    stage: 1 | 2 | 3;
+    title: string;
+    coinBonusPct: number;
+  } | null>(null);
   const [unlockedModal, setUnlockedModal] = useState<{
     module: ArcadeModuleReward;
-    evolvedTitle?: string;
+    xpEarned?: number;
   } | null>(null);
 
   function showToast(msg: string) {
     setToast(msg);
     setCelebrating(true);
     setTimeout(() => setCelebrating(false), 1400);
-    setTimeout(() => setToast((prev) => (prev === msg ? "" : prev)), 3600);
+    setTimeout(() => setToast((prev) => (prev === msg ? "" : prev)), 4000);
   }
 
   useEffect(() => {
@@ -93,7 +105,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         const res = await fetch(`/api/arcade/pet?email=${encodeURIComponent(cleanEmail)}`);
         const json = await res.json();
         if (!json.profile) {
-          setFormError("Email belum punya Pet. Yuk daftar Adopsi Pet baru!");
+          setFormError("Email belum punya Pet. Yuk pilih 1 dari 12 Shio & adopsi baru!");
           return;
         }
         setProfile(json.profile);
@@ -130,11 +142,47 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
       playGameSound("levelup", false);
       showToast(
         json.returning
-          ? `Selamat datang kembali! ${json.profile.petName} merindukanmu.`
+          ? `Selamat datang kembali! ${json.profile.petName} menunggumu.`
           : `🎉 ${json.profile.petName} berhasil diadopsi! Bonus +25 XindeCoin masuk!`,
       );
     } catch {
       setFormError("Koneksi bermasalah, coba lagi ya.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleReborn(e: React.FormEvent) {
+    e.preventDefault();
+    if (!profile) return;
+    setSubmitting(true);
+    setFormError("");
+    try {
+      const res = await fetch("/api/arcade/pet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reborn",
+          email: profile.email,
+          species,
+          petName,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFormError(json.error || "Gagal reborn Pet.");
+        return;
+      }
+      setProfile(json.profile);
+      if (Array.isArray(json.leaderboard)) setLeaderboard(json.leaderboard);
+      playGameSound("xp", false);
+      showToast(
+        json.lostAccessory
+          ? `🔄 ${json.profile.petName} lahir kembali (Lv.1)! 💔 1 aksesoris (${json.lostAccessory.icon} ${json.lostAccessory.name}) hilang.`
+          : `🔄 ${json.profile.petName} lahir kembali di Lv.1! Jaga agar tidak kelaparan ya!`,
+      );
+    } catch {
+      setFormError("Koneksi terputus.");
     } finally {
       setSubmitting(false);
     }
@@ -159,10 +207,23 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
       if (res.ok && json.profile) {
         setProfile(json.profile);
         if (Array.isArray(json.leaderboard)) setLeaderboard(json.leaderboard);
-        playGameSound("xp", false);
-        showToast(
-          `🪙 +${json.coinsEarned} XindeCoin!${json.multiplier > 1 ? ` (Event ${json.multiplier}x!)` : ""} · Skor ${result.score}`,
-        );
+        if (json.evolved) {
+          playGameSound("levelup", false);
+          setEvolutionModal({
+            species: json.profile.species,
+            petName: json.profile.petName,
+            stage: json.evolved.stage,
+            title: json.evolved.title,
+            coinBonusPct: json.evolved.coinBonusPct,
+          });
+        } else {
+          playGameSound("xp", false);
+          showToast(
+            `🪙 +${json.coinsEarned} Koin · ⚡ +${json.xpEarned} XP${json.multiplier > 1 ? ` (Event ${json.multiplier}x!)` : ""}`,
+          );
+        }
+      } else if (json.isDead && json.profile) {
+        setProfile(json.profile);
       }
     } catch {}
   }
@@ -176,19 +237,32 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
     });
     const json = await res.json();
     if (!res.ok) {
+      if (json.isDead && json.profile) setProfile(json.profile);
       showToast(`⚠️ ${json.error || "Gagal memproses transaksi."}`);
       playGameSound("wrong", false);
       return;
     }
     if (json.profile) setProfile(json.profile);
     if (Array.isArray(json.leaderboard)) setLeaderboard(json.leaderboard);
+
+    if (json.evolved && json.profile) {
+      playGameSound("levelup", false);
+      setEvolutionModal({
+        species: json.profile.species,
+        petName: json.profile.petName,
+        stage: json.evolved.stage,
+        title: json.evolved.title,
+        coinBonusPct: json.evolved.coinBonusPct,
+      });
+    }
+
     if (json.module) {
       playGameSound("levelup", false);
       setUnlockedModal({
         module: json.module,
-        evolvedTitle: json.evolved?.title,
+        xpEarned: json.xpEarned,
       });
-    } else {
+    } else if (!json.evolved) {
       playGameSound("xp", false);
       showToast(json.message || successFallback);
     }
@@ -204,15 +278,17 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
 
   function sharePetToWhatsapp() {
     if (!profile) return;
-    const stg = computePetStage(profile.unlockedModules.length);
-    const text = `Aku baru adopsi AI Pet "${profile.petName}" (Stage ${stg.stage} ${stg.title}) di XindePet Arcade! Udah kumpulin ${profile.totalCoinsEarned} XindeCoin buat tuker modul AI gratis. Coba main bareng yuk: https://xindelabs.web.id/play`;
+    const lv = petLevelFromXp(profile.xp);
+    const stg = computePetStage(lv.level, true);
+    const sp = getSpeciesDef(profile.species);
+    const text = `Aku pelihara Shio ${sp.name} "${profile.petName}" (Lv.${lv.level} · Evolusi ${stg.stage} ${stg.title}) di XindePet Arcade! Kumpulin XindeCoin bisa ditukar modul AI gratis. Main bareng yuk: https://xindelabs.web.id/play`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   }
 
   if (!config.enabled) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#050A07] px-6 text-center text-white">
-        <p className="text-5xl">🤖</p>
+        <p className="text-5xl">🐉</p>
         <h1 className="mt-4 text-2xl font-black">XindePet Arcade Sedang Maintenance</h1>
         <p className="mt-2 max-w-md text-sm text-white/60">
           Kami sedang menyiapkan mini-game &amp; event XindeCoin terbaru. Kembali lagi sebentar lagi ya!
@@ -227,10 +303,13 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
     );
   }
 
-  const stage = computePetStage(profile?.unlockedModules?.length ?? 0);
+  const petLv = petLevelFromXp(profile?.xp ?? 0);
+  const stage = computePetStage(petLv.level, true);
+  const mySpeciesDef = profile ? getSpeciesDef(profile.species) : getSpeciesDef(species);
   const enabledGames = MINI_GAME_REGISTRY.filter((g) => config.games[g.id]?.enabled);
   const activeModules = config.modules.filter((m) => m.active);
   const eventMult = config.event.active ? config.event.coinMultiplier : 1;
+  const isStarving = Boolean(profile && !profile.isDead && profile.hunger < 30);
 
   return (
     <div className="min-h-screen bg-[#050A07] text-white">
@@ -242,12 +321,15 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               xindelabs<span className="text-[#00FF88]">.</span>
             </span>
             <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#00FF88]">
-              XINDEPET ARCADE
+              12 SHIO CYBER PETS
             </span>
           </Link>
 
           {profile ? (
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              <span className="hidden rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1 font-mono text-[11px] font-bold text-[#00FF88] sm:inline-block">
+                Lv.{petLv.level} · Evo {stage.stage}
+              </span>
               <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 font-mono text-xs font-black text-amber-300">
                 🪙 {profile.coins} Koin
               </span>
@@ -281,8 +363,41 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
 
       {/* Floating Toast */}
       {toast ? (
-        <div className="fixed right-4 top-16 z-50 rounded-2xl border border-[#00FF88]/50 bg-[#071911]/95 px-4 py-3 font-mono text-xs font-bold text-[#00FF88] shadow-[0_12px_35px_rgba(0,255,136,0.2)]">
+        <div className="fixed right-4 top-16 z-50 max-w-sm rounded-2xl border border-[#00FF88]/50 bg-[#071911]/95 px-4 py-3 font-mono text-xs font-bold text-[#00FF88] shadow-[0_12px_35px_rgba(0,255,136,0.2)]">
           {toast}
+        </div>
+      ) : null}
+
+      {/* Evolution Celebration Modal */}
+      {evolutionModal ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl border border-[#00FF88] bg-[#07150F] p-6 text-center shadow-[0_0_70px_rgba(0,255,136,0.35)]">
+            <p className="font-mono text-[11px] uppercase tracking-[0.25em] text-[#00FF88]">
+              ⚡ evolution unlocked · stage {evolutionModal.stage}
+            </p>
+            <h3 className="mt-2 text-2xl font-black text-white">
+              {evolutionModal.petName} Berevolusi!
+            </h3>
+            <p className="mt-1 font-mono text-xs text-amber-300">{evolutionModal.title}</p>
+            <div className="my-5">
+              <PetAvatar
+                species={evolutionModal.species}
+                stage={evolutionModal.stage}
+                size={220}
+                celebrating
+              />
+            </div>
+            <p className="rounded-xl border border-[#00FF88]/30 bg-[#00FF88]/10 px-3 py-2 text-xs text-[#A7F3D0]">
+              🎁 Bonus permanen aktif: <strong>+{evolutionModal.coinBonusPct}% XindeCoin</strong> di semua mini-game!
+            </p>
+            <button
+              type="button"
+              onClick={() => setEvolutionModal(null)}
+              className="mt-5 w-full rounded-xl bg-[#00FF88] py-3 text-sm font-black text-[#050A07] hover:bg-[#5cffb3]"
+            >
+              Keren! Lanjutkan →
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -292,9 +407,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
           <div className="w-full max-w-md rounded-3xl border border-[#00FF88]/50 bg-[#07150F] p-6 text-center shadow-[0_0_50px_rgba(0,255,136,0.25)]">
             <p className="text-4xl">🎓</p>
             <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-              {unlockedModal.evolvedTitle
-                ? `⚡ PET EVOLUSI → ${unlockedModal.evolvedTitle}!`
-                : "// modul berhasil dibuka"}
+              // modul terbuka {unlockedModal.xpEarned ? `· +${unlockedModal.xpEarned} XP` : ""}
             </p>
             <h3 className="mt-2 text-xl font-black text-white">{unlockedModal.module.title}</h3>
             <p className="mt-2 text-xs text-white/70">{unlockedModal.module.description}</p>
@@ -330,142 +443,266 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
       <main className="mx-auto max-w-5xl px-4 py-8">
         {booting ? (
           <div className="py-24 text-center font-mono text-xs text-white/50">
-            Menyiapkan XindePet Arcade...
+            Menyiapkan 12 Shio Cyber Pets...
           </div>
         ) : !profile ? (
-          /* ===================== ADOPTION SCREEN (LEAD CAPTURE) ===================== */
-          <div className="grid items-center gap-8 lg:grid-cols-[1.05fr_0.95fr]">
-            <div className="space-y-5">
+          /* ===================== ADOPTION SCREEN (12 SHIO PICKER + LEAD CAPTURE) ===================== */
+          <div className="space-y-8">
+            <div className="text-center max-w-3xl mx-auto">
               <span className="inline-flex items-center gap-2 rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-3 py-1 font-mono text-[11px] font-bold text-[#00FF88]">
-                🎮 FREE AI TAMAGOTCHI + ARCADE
+                🐉 XINDELABS // 12 SHIO CYBER PETS
               </span>
-              <h1 className="text-3xl font-black leading-tight tracking-tight text-white sm:text-5xl">
+              <h1 className="mt-4 text-3xl font-black leading-tight tracking-tight text-white sm:text-5xl">
                 {config.headline}
               </h1>
-              <p className="text-sm leading-relaxed text-white/70">{config.subheadline}</p>
+              <p className="mt-3 text-sm leading-relaxed text-white/70">{config.subheadline}</p>
+            </div>
 
-              <div className="grid grid-cols-3 gap-3 pt-2">
+            <div className="grid items-start gap-6 lg:grid-cols-[1.25fr_0.75fr]">
+              {/* 12 Shio Selector Grid */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#00FF88]">
+                    1. Pilih 1 dari 12 Shio Cyber Pets
+                  </p>
+                  <span className="font-mono text-[11px] text-white/50">
+                    Terpilih: <strong className="text-white">{mySpeciesDef.name}</strong>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+                  {PET_SPECIES.map((sp) => {
+                    const selected = species === sp.id;
+                    return (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        onClick={() => {
+                          setSpecies(sp.id);
+                          setPetName(`${sp.name} Cyber`);
+                        }}
+                        className={`rounded-2xl border p-2 text-center transition ${
+                          selected
+                            ? "border-[#00FF88] bg-[#0A2016] shadow-[0_0_24px_-6px_rgba(0,255,136,0.55)]"
+                            : "border-[#163020] bg-[#0A140E] hover:border-white/30"
+                        }`}
+                      >
+                        <PetAvatar species={sp.id} stage={1} size={96} compact />
+                        <p className="mt-1.5 font-mono text-[11px] font-bold text-white">
+                          {sp.number}. {sp.name}
+                        </p>
+                        <p className="mt-0.5 line-clamp-1 text-[9px] text-[#00FF88]/85">
+                          {sp.passiveLabel}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Evolution Preview Strip for Selected Shio */}
+                <div className="rounded-2xl border border-[#163020] bg-[#0A140E] p-4">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#00FF88]">
+                    ⚡ Preview 3 Tahap Evolusi — Shio {mySpeciesDef.name} ({mySpeciesDef.passiveLabel})
+                  </p>
+                  <div className="mt-3 grid grid-cols-3 gap-3 text-center">
+                    {[
+                      { s: 1 as const, label: "Evolusi 1 (Lv.1)", sub: "Rookie Form" },
+                      { s: 2 as const, label: "Evolusi 2 (Lv.5)", sub: "+15% Bonus Koin" },
+                      { s: 3 as const, label: "Apex (Lv.10)", sub: "+30% Bonus Koin" },
+                    ].map((evo) => (
+                      <div key={evo.s} className="rounded-xl border border-white/10 bg-black/30 p-2.5">
+                        <PetAvatar species={species} stage={evo.s} size={115} compact />
+                        <p className="mt-2 font-mono text-[10px] font-bold text-white">{evo.label}</p>
+                        <p className="font-mono text-[9px] text-[#00FF88]">{evo.sub}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Adoption Form */}
+              <form
+                onSubmit={handleAdopt}
+                className="rounded-3xl border border-[#163020] bg-[#0A140E] p-6 shadow-2xl lg:sticky lg:top-20"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
+                      {returningMode ? "// lanjut rawat pet" : "// 2. adopsi gratis (+25 koin)"}
+                    </p>
+                    <h2 className="mt-1 text-xl font-bold text-white">
+                      {returningMode ? "Masuk ke Pet Kamu" : `Adopsi Shio ${mySpeciesDef.name}`}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReturningMode((v) => !v);
+                      setFormError("");
+                    }}
+                    className="font-mono text-[11px] text-[#00FF88] underline underline-offset-4"
+                  >
+                    {returningMode ? "Adopsi Baru" : "Sudah punya Pet?"}
+                  </button>
+                </div>
+
+                <div className="mt-5 space-y-3.5">
+                  {!returningMode ? (
+                    <>
+                      <div>
+                        <label className="mb-1 block font-mono text-[11px] text-white/60">
+                          Nama AI Pet Kamu
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={petName}
+                          onChange={(e) => setPetName(e.target.value)}
+                          placeholder={`Contoh: ${mySpeciesDef.name} Cyber`}
+                          className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-mono text-[11px] text-white/60">
+                          Nama Kamu
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={ownerName}
+                          onChange={(e) => setOwnerName(e.target.value)}
+                          placeholder="Nama panggilan / lengkap"
+                          className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
+                        />
+                      </div>
+                    </>
+                  ) : null}
+
+                  <div>
+                    <label className="mb-1 block font-mono text-[11px] text-white/60">Email</label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="kamu@email.com"
+                      className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
+                    />
+                  </div>
+
+                  {!returningMode ? (
+                    <div>
+                      <label className="mb-1 block font-mono text-[11px] text-white/60">
+                        WhatsApp (untuk kirim akses modul gratis)
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={whatsapp}
+                        onChange={(e) => setWhatsapp(e.target.value)}
+                        placeholder="0812xxxxxxxx"
+                        className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
+                      />
+                    </div>
+                  ) : null}
+
+                  {formError ? <p className="text-xs text-rose-400">{formError}</p> : null}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full rounded-xl bg-[#00FF88] py-3 text-sm font-black text-[#050A07] transition hover:bg-[#5cffb3] disabled:opacity-50"
+                  >
+                    {submitting
+                      ? "Menyiapkan Pet..."
+                      : returningMode
+                        ? "Lanjutkan Main →"
+                        : `🚀 Adopsi ${mySpeciesDef.name} (+25 Koin) →`}
+                  </button>
+
+                  <p className="text-center font-mono text-[10px] text-white/45">
+                    ⚠️ Rawat pet-mu tiap hari! Jika dibiarkan kelaparan &gt; 48 jam, pet bisa meninggal &amp; reset ke Lv.1.
+                  </p>
+                </div>
+              </form>
+            </div>
+          </div>
+        ) : profile.isDead ? (
+          /* ===================== PET DEAD / MEMORIAL & REBORN SCREEN ===================== */
+          <div className="mx-auto max-w-3xl space-y-6">
+            <div className="rounded-3xl border border-rose-500/45 bg-[#16080B] p-6 text-center">
+              <p className="font-mono text-[11px] uppercase tracking-[0.25em] text-rose-400">
+                💀 system offline · pet berpulang
+              </p>
+              <h2 className="mt-2 text-2xl font-black text-white">
+                {profile.petName} Meninggal Karena Terlalu Lama Kelaparan
+              </h2>
+              <div className="my-5">
+                <PetAvatar species={profile.species} stage={stage.stage} isDead size={190} />
+              </div>
+              <p className="mx-auto max-w-lg text-xs leading-relaxed text-white/70">
+                Level, XP, dan koin akan di-reset dari <strong>Lv.1 (+25 koin starter)</strong>.
+                {profile.ownedAccessories.length > 0
+                  ? ` Sebagai konsekuensi, 1 aksesoris akan hilang (tersisa ${profile.ownedAccessories.length - 1}).`
+                  : ""}{" "}
+                <strong className="text-[#00FF88]">
+                  Seluruh {profile.unlockedModules.length} modul belajar yang sudah kamu buka tetap aman tersimpan!
+                </strong>
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleReborn}
+              className="rounded-3xl border border-[#163020] bg-[#0A140E] p-6 space-y-5"
+            >
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
+                  // pilih shio cyber pet baru untuk mulai ulang
+                </p>
+                <h3 className="mt-1 text-lg font-bold text-white">🔄 Reborn Shio Pet Baru</h3>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
                 {PET_SPECIES.map((sp) => (
                   <button
                     key={sp.id}
                     type="button"
                     onClick={() => {
                       setSpecies(sp.id);
-                      setPetName(`${sp.name.split(" ")[0]} Jr`);
+                      setPetName(`${sp.name} Cyber`);
                     }}
-                    className={`rounded-2xl border p-3 text-center transition ${
+                    className={`rounded-2xl border p-2 text-center transition ${
                       species === sp.id
-                        ? "border-[#00FF88] bg-[#0A2016] shadow-[0_0_24px_-8px_rgba(0,255,136,0.5)]"
-                        : "border-[#163020] bg-[#0A140E] hover:border-white/25"
+                        ? "border-[#00FF88] bg-[#0A2016]"
+                        : "border-[#163020] bg-black/30 hover:border-white/30"
                     }`}
                   >
-                    <PetAvatar species={sp.id} stage={1} size={78} />
-                    <p className="mt-2 text-xs font-bold text-white">{sp.name}</p>
-                    <p className="mt-0.5 line-clamp-2 text-[10px] text-white/50">{sp.tagline}</p>
+                    <PetAvatar species={sp.id} stage={1} size={86} compact />
+                    <p className="mt-1 font-mono text-[10px] font-bold text-white">
+                      {sp.number}. {sp.name}
+                    </p>
                   </button>
                 ))}
               </div>
-            </div>
 
-            <form
-              onSubmit={handleAdopt}
-              className="rounded-3xl border border-[#163020] bg-[#0A140E] p-6 shadow-2xl"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                    {returningMode ? "// lanjut rawat pet" : "// adopsi pet gratis (+25 koin)"}
-                  </p>
-                  <h2 className="mt-1 text-xl font-bold text-white">
-                    {returningMode ? "Masuk ke Pet Kamu" : "Beri Nama & Adopsi AI Pet"}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReturningMode((v) => !v);
-                    setFormError("");
-                  }}
-                  className="font-mono text-[11px] text-[#00FF88] underline underline-offset-4"
-                >
-                  {returningMode ? "Adopsi Baru" : "Sudah punya Pet?"}
-                </button>
-              </div>
-
-              <div className="mt-5 space-y-3.5">
-                {!returningMode ? (
-                  <>
-                    <div>
-                      <label className="mb-1 block font-mono text-[11px] text-white/60">
-                        Nama AI Pet Kamu
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={petName}
-                        onChange={(e) => setPetName(e.target.value)}
-                        placeholder="Contoh: Hermes Jr"
-                        className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block font-mono text-[11px] text-white/60">
-                        Nama Kamu
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={ownerName}
-                        onChange={(e) => setOwnerName(e.target.value)}
-                        placeholder="Nama panggilan / lengkap"
-                        className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
-                      />
-                    </div>
-                  </>
-                ) : null}
-
-                <div>
-                  <label className="mb-1 block font-mono text-[11px] text-white/60">Email</label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="kamu@email.com"
-                    className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
-                  />
-                </div>
-
-                {!returningMode ? (
-                  <div>
-                    <label className="mb-1 block font-mono text-[11px] text-white/60">
-                      WhatsApp (untuk kirim akses modul gratis)
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={whatsapp}
-                      onChange={(e) => setWhatsapp(e.target.value)}
-                      placeholder="0812xxxxxxxx"
-                      className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
-                    />
-                  </div>
-                ) : null}
-
-                {formError ? <p className="text-xs text-rose-400">{formError}</p> : null}
-
+              <div className="flex flex-wrap gap-3">
+                <input
+                  type="text"
+                  required
+                  value={petName}
+                  onChange={(e) => setPetName(e.target.value)}
+                  placeholder="Nama Pet baru"
+                  className="flex-1 rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
+                />
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full rounded-xl bg-[#00FF88] py-3 text-sm font-black text-[#050A07] transition hover:bg-[#5cffb3] disabled:opacity-50"
+                  className="rounded-xl bg-[#00FF88] px-6 py-2.5 text-sm font-black text-[#050A07] hover:bg-[#5cffb3] disabled:opacity-50"
                 >
-                  {submitting
-                    ? "Menyiapkan Pet..."
-                    : returningMode
-                      ? "Lanjutkan Main →"
-                      : "🚀 Adopsi Pet & Dapat +25 Koin →"}
+                  {submitting ? "Melahirkan..." : "🔄 Reborn Sekarang →"}
                 </button>
               </div>
+              {formError ? <p className="text-xs text-rose-400">{formError}</p> : null}
             </form>
           </div>
         ) : activeGame ? (
@@ -492,6 +729,23 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         ) : (
           /* ===================== TAMAGOTCHI HUB ===================== */
           <div className="space-y-6">
+            {/* Starvation Alert Banner */}
+            {isStarving ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/60 bg-rose-950/40 px-4 py-3">
+                <div className="text-xs text-rose-100">
+                  <strong className="text-rose-300">⚠️ {profile.petName} sedang kelaparan ({profile.hunger}%)!</strong>{" "}
+                  XP-nya mulai berkurang {profile.lastXpLost ? `(-${profile.lastXpLost} XP)` : ""} dan Health akan terus turun hingga meninggal jika dibiarkan.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab("shop")}
+                  className="rounded-xl bg-rose-500 px-3.5 py-2 text-xs font-black text-white hover:bg-rose-400"
+                >
+                  🍖 Beri Makan Sekarang →
+                </button>
+              </div>
+            ) : null}
+
             {/* Navigation Tabs */}
             <div className="flex flex-wrap gap-2">
               {[
@@ -519,12 +773,12 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             {tab === "pet" ? (
               <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
                 <div className="rounded-3xl border border-[#163020] bg-[#0A140E] p-6 text-center">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-3 py-1 font-mono text-[10px] font-bold text-[#00FF88]">
-                      STAGE {stage.stage} · {stage.title}
+                      EVO {stage.stage} · {stage.title}
                     </span>
-                    <span className="font-mono text-[11px] text-white/50">
-                      Owner: {profile.ownerName}
+                    <span className="font-mono text-[11px] text-white/55">
+                      Shio {mySpeciesDef.name} ({mySpeciesDef.passiveLabel})
                     </span>
                   </div>
 
@@ -533,18 +787,27 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                       species={profile.species}
                       stage={stage.stage}
                       equippedAccessories={profile.equippedAccessories}
-                      mood={profile.mood}
-                      size={190}
+                      hunger={profile.hunger}
+                      isDead={profile.isDead}
+                      size={230}
                       celebrating={celebrating}
                     />
                   </div>
 
-                  <h2 className="text-2xl font-black text-white">{profile.petName}</h2>
+                  <h2 className="text-2xl font-black text-white">
+                    {profile.petName}{" "}
+                    <span className="font-mono text-sm font-bold text-[#00FF88]">Lv.{petLv.level}</span>
+                  </h2>
                   <p className="mt-1 font-mono text-xs text-white/55">
-                    {stage.nextModules
-                      ? `Ajari ${stage.nextModules - profile.unlockedModules.length} modul lagi untuk berevolusi!`
-                      : "🏆 Evolusi Maksimal Tercapai!"}
+                    {stage.nextEvolutionLevel
+                      ? `Capai Lv.${stage.nextEvolutionLevel} untuk berevolusi ke Stage ${stage.stage + 1}!`
+                      : "🏆 Evolusi Terakhir (Final Apex Overdrive) Tercapai!"}
                   </p>
+                  {stage.coinBonusPct > 0 ? (
+                    <span className="mt-2 inline-block rounded-full border border-amber-400/35 bg-amber-500/10 px-3 py-0.5 font-mono text-[10px] text-amber-300">
+                      ⚡ Bonus Evolusi: +{stage.coinBonusPct}% XindeCoin di semua game
+                    </span>
+                  ) : null}
 
                   <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                     <button
@@ -552,14 +815,14 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                       onClick={() => setTab("arcade")}
                       className="rounded-xl bg-[#00FF88] px-5 py-2.5 text-xs font-black text-[#050A07] hover:bg-[#5cffb3]"
                     >
-                      🎮 Main Cari Koin →
+                      🎮 Main Cari Koin &amp; XP →
                     </button>
                     <button
                       type="button"
                       onClick={() => setTab("shop")}
                       className="rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-4 py-2.5 text-xs font-bold text-[#00FF88] hover:bg-[#00FF88]/20"
                     >
-                      🏪 Beli Makanan / Modul
+                      🍖 Beri Makan / Modul
                     </button>
                     <button
                       type="button"
@@ -574,25 +837,49 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                 {/* Status Bars & Unlocked Modules */}
                 <div className="space-y-4">
                   <div className="rounded-3xl border border-[#163020] bg-[#0A140E] p-5">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                      // status ai pet
-                    </p>
-                    <div className="mt-4 space-y-3.5">
+                    <div className="flex items-center justify-between">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
+                        // survival &amp; evolution status
+                      </p>
+                      <span className="font-mono text-[11px] font-bold text-white">
+                        ⭐ {petLv.xp} / {petLv.nextLevelXp} XP
+                      </span>
+                    </div>
+
+                    {/* XP Bar */}
+                    <div className="mt-3">
+                      <div className="h-2.5 rounded-full bg-white/10">
+                        <div
+                          className="h-2.5 rounded-full bg-gradient-to-r from-[#00FF88] to-amber-300 transition-all"
+                          style={{ width: `${petLv.progressPct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Survival Bars */}
+                    <div className="mt-4 space-y-3">
                       {[
+                        {
+                          label: "🍖 Kenyang (Hunger)",
+                          val: profile.hunger,
+                          color: profile.hunger < 30 ? "bg-rose-500" : "bg-amber-400",
+                        },
+                        {
+                          label: "❤️ Health",
+                          val: profile.health,
+                          color: profile.health < 40 ? "bg-rose-500" : "bg-emerald-400",
+                        },
                         { label: "⚡ Energy", val: profile.energy, color: "bg-[#00FF88]" },
                         { label: "😊 Mood", val: profile.mood, color: "bg-sky-400" },
-                        {
-                          label: "🧠 Intelligence",
-                          val: Math.min(100, profile.intelligence),
-                          color: "bg-amber-400",
-                        },
                       ].map((bar) => (
                         <div key={bar.label}>
                           <div className="flex justify-between font-mono text-xs">
                             <span className="text-white/80">{bar.label}</span>
-                            <span className="text-white/60">{bar.val}%</span>
+                            <span className={bar.val < 30 ? "font-bold text-rose-400" : "text-white/60"}>
+                              {bar.val}%
+                            </span>
                           </div>
-                          <div className="mt-1.5 h-2 rounded-full bg-white/10">
+                          <div className="mt-1 h-2 rounded-full bg-white/10">
                             <div
                               className={`h-2 rounded-full transition-all ${bar.color}`}
                               style={{ width: `${bar.val}%` }}
@@ -623,11 +910,11 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                   {/* My Unlocked Modules */}
                   <div className="rounded-3xl border border-[#163020] bg-[#0A140E] p-5">
                     <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                      // modul yang sudah dikuasai {profile.petName}
+                      // modul yang sudah dikuasai (aman permanen)
                     </p>
                     {profile.unlockedModules.length === 0 ? (
                       <p className="mt-3 text-xs text-white/55">
-                        Belum ada modul terbuka. Main di <strong>Arcade</strong> untuk kumpulin XindeCoin, lalu beli modul di <strong>Shop</strong>!
+                        Belum ada modul terbuka. Beli modul di <strong>XindeCoin Shop</strong> untuk dapat <strong>+80 XP</strong> sekaligus membuka akses modul gratis!
                       </p>
                     ) : (
                       <div className="mt-3 space-y-2">
@@ -659,7 +946,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               <div className="space-y-4">
                 <div>
                   <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                    // pilih mini-game untuk cari xindecoin
+                    // pilih mini-game untuk cari xindecoin &amp; xp evolusi
                   </p>
                   <h2 className="mt-1 text-xl font-bold text-white">
                     Modular Arcade {eventMult > 1 ? `· 🔥 Event ${eventMult}x Koin!` : ""}
@@ -710,11 +997,46 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             {/* TAB 3: XINDECOIN SHOP */}
             {tab === "shop" ? (
               <div className="space-y-7">
-                {/* 3A. Learning Modules (Funnel Rewards) */}
+                {/* 3A. Food (First when hungry!) */}
+                <section className="space-y-3">
+                  <h2 className="text-lg font-bold text-white">
+                    🍔 Makanan Pet (Pulihkan Lapar, Health &amp; +XP)
+                  </h2>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {PET_FOOD_CATALOG.map((food) => (
+                      <div
+                        key={food.id}
+                        className="flex flex-col justify-between rounded-2xl border border-[#163020] bg-[#0A140E] p-4"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-2xl">{food.icon}</span>
+                            <span className="font-mono text-xs font-bold text-amber-300">
+                              🪙 {food.cost}
+                            </span>
+                          </div>
+                          <h3 className="mt-2 text-sm font-bold text-white">{food.name}</h3>
+                          <p className="mt-1 text-xs text-white/55">{food.description}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            callShopAction({ action: "buy_food", foodId: food.id }, "Pet kenyang!")
+                          }
+                          className="mt-4 w-full rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 py-2 text-xs font-bold text-[#00FF88] hover:bg-[#00FF88] hover:text-[#050A07]"
+                        >
+                          Beri Makan ({food.cost} Koin · +{food.xpGain} XP)
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                {/* 3B. Learning Modules (Funnel Rewards + Huge +80 XP!) */}
                 <section className="space-y-3">
                   <div>
                     <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                      // ajari pet-mu skill baru (evolusi pet + buka modul gratis!)
+                      // +80 xp booster evolusi + buka modul belajar gratis!
                     </p>
                     <h2 className="mt-1 text-lg font-bold text-white">📚 Modul Belajar &amp; Hadiah Spesial</h2>
                   </div>
@@ -732,12 +1054,12 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                         >
                           <div>
                             <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2 py-0.5 font-mono text-[9px] font-bold text-[#00FF88]">
-                              {mod.badge}
+                              {mod.badge} · +80 XP
                             </span>
                             <h3 className="mt-2.5 text-sm font-bold text-white">{mod.title}</h3>
                             <p className="mt-1 text-xs leading-relaxed text-white/60">{mod.description}</p>
                           </div>
-                          <div className="mt-4 pt-3 border-t border-white/10">
+                          <div className="mt-4 border-t border-white/10 pt-3">
                             {unlocked ? (
                               <a
                                 href={mod.rewardUrl}
@@ -768,42 +1090,14 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                   </div>
                 </section>
 
-                {/* 3B. Food */}
-                <section className="space-y-3">
-                  <h2 className="text-lg font-bold text-white">🍔 Makanan Pet (Isi Energy &amp; Mood)</h2>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {PET_FOOD_CATALOG.map((food) => (
-                      <div
-                        key={food.id}
-                        className="flex flex-col justify-between rounded-2xl border border-[#163020] bg-[#0A140E] p-4"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-2xl">{food.icon}</span>
-                            <span className="font-mono text-xs font-bold text-amber-300">
-                              🪙 {food.cost}
-                            </span>
-                          </div>
-                          <h3 className="mt-2 text-sm font-bold text-white">{food.name}</h3>
-                          <p className="mt-1 text-xs text-white/55">{food.description}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            callShopAction({ action: "buy_food", foodId: food.id }, "Pet kenyang!")
-                          }
-                          className="mt-4 w-full rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 py-2 text-xs font-bold text-[#00FF88] hover:bg-[#00FF88] hover:text-[#050A07]"
-                        >
-                          Beri Makan ({food.cost} Koin)
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
                 {/* 3C. Accessories */}
                 <section className="space-y-3">
-                  <h2 className="text-lg font-bold text-white">🎨 Penampilan &amp; Aksesoris Pet</h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-white">🎨 Penampilan &amp; Aksesoris Pet</h2>
+                    <span className="font-mono text-[10px] text-white/45">
+                      ⚠️ Jika Pet meninggal, 1 aksesoris akan hilang!
+                    </span>
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {PET_ACCESSORY_CATALOG.map((acc) => {
                       const owned = profile.ownedAccessories.includes(acc.id);
@@ -856,7 +1150,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             {tab === "leaderboard" ? (
               <div className="rounded-3xl border border-[#163020] bg-[#0A140E] p-5">
                 <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                  // top 10 ai pet xindelabs
+                  // top 10 shio cyber pets
                 </p>
                 <h2 className="mt-1 text-xl font-bold text-white">🏆 Hall of Fame XindePet</h2>
                 {leaderboard.length === 0 ? (
@@ -869,14 +1163,21 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                         className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/30 px-4 py-3"
                       >
                         <div className="flex items-center gap-3">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#00FF88]/15 font-mono text-xs font-black text-[#00FF88]">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#00FF88]/15 font-mono text-xs font-black text-[#00FF88]">
                             #{idx + 1}
                           </span>
+                          <PetAvatar
+                            species={row.species}
+                            stage={row.stage}
+                            isDead={row.isDead}
+                            size={52}
+                            compact
+                          />
                           <div>
                             <p className="text-sm font-bold text-white">
                               {row.petName}{" "}
                               <span className="font-mono text-[10px] font-normal text-[#00FF88]">
-                                Stg.{row.stage} {row.stageTitle}
+                                Lv.{row.level} · Evo {row.stage}
                               </span>
                             </p>
                             <p className="text-[11px] text-white/50">
@@ -885,8 +1186,8 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                           </div>
                         </div>
                         <div className="text-right font-mono text-xs">
-                          <p className="font-bold text-amber-300">🪙 {row.totalCoinsEarned}</p>
-                          <p className="text-[10px] text-white/50">{row.modulesCount} modul</p>
+                          <p className="font-bold text-[#00FF88]">⭐ {row.xp} XP</p>
+                          <p className="text-[10px] text-amber-300">🪙 {row.totalCoinsEarned}</p>
                         </div>
                       </div>
                     ))}

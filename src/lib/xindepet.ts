@@ -1,60 +1,252 @@
-export type PetSpecies = "hermes" | "neko" | "dragon";
+export type PetSpecies =
+  | "tikus"
+  | "kerbau"
+  | "macan"
+  | "kelinci"
+  | "naga"
+  | "ular"
+  | "kuda"
+  | "kambing"
+  | "monyet"
+  | "ayam"
+  | "anjing"
+  | "babi";
 
 export type MiniGameId = "arena_io" | "cyber_dash";
 
 export type PetSpeciesDef = {
   id: PetSpecies;
+  number: string;
   name: string;
+  englishName: string;
   tagline: string;
-  accent: string;
+  passiveLabel: string;
+  coinBonusPct?: number;
+  xpBonusPct?: number;
+  hungerDecayFactor?: number;
   emoji: string;
 };
 
 export const PET_SPECIES: PetSpeciesDef[] = [
   {
-    id: "hermes",
-    name: "Hermes Bot",
-    tagline: "AI Agent gesit spesialis otomasi & eksekusi cepat",
-    accent: "#00FF88",
-    emoji: "🤖",
+    id: "tikus",
+    number: "01",
+    name: "Tikus",
+    englishName: "Rat",
+    tagline: "Cerdik, gesit & cepat naik level",
+    passiveLabel: "+15% XP tiap aktivitas",
+    xpBonusPct: 15,
+    emoji: "🐭",
   },
   {
-    id: "neko",
-    name: "Cyber Neko",
-    tagline: "Kucing cyber pintar jago riset, konten & cuan",
-    accent: "#38BDF8",
-    emoji: "🐱",
+    id: "kerbau",
+    number: "02",
+    name: "Kerbau",
+    englishName: "Ox",
+    tagline: "Tangguh & paling tahan lapar",
+    passiveLabel: "Lapar 25% lebih lambat",
+    hungerDecayFactor: 0.75,
+    emoji: "🐂",
   },
   {
-    id: "dragon",
-    name: "Byte Dragon",
-    tagline: "Naga digital tangguh penghancur tugas manual",
-    accent: "#FACC15",
+    id: "macan",
+    number: "03",
+    name: "Macan",
+    englishName: "Tiger",
+    tagline: "Predator cyber penghancur wave",
+    passiveLabel: "+10% Koin di semua game",
+    coinBonusPct: 10,
+    emoji: "🐯",
+  },
+  {
+    id: "kelinci",
+    number: "04",
+    name: "Kelinci",
+    englishName: "Rabbit",
+    tagline: "Sprinter jetpack super lincah",
+    passiveLabel: "+10% Koin & +5% XP",
+    coinBonusPct: 10,
+    xpBonusPct: 5,
+    emoji: "🐰",
+  },
+  {
+    id: "naga",
+    number: "05",
+    name: "Naga",
+    englishName: "Dragon",
+    tagline: "Penguasa AI Agent berdaya tinggi",
+    passiveLabel: "+12% Koin di semua game",
+    coinBonusPct: 12,
     emoji: "🐉",
+  },
+  {
+    id: "ular",
+    number: "06",
+    name: "Ular",
+    englishName: "Snake",
+    tagline: "Strategis, tajam & penuh taktik",
+    passiveLabel: "+12% XP tiap aktivitas",
+    xpBonusPct: 12,
+    emoji: "🐍",
+  },
+  {
+    id: "kuda",
+    number: "07",
+    name: "Kuda",
+    englishName: "Horse",
+    tagline: "Stamina tinggi siap sprint harian",
+    passiveLabel: "Lapar 15% lebih lambat",
+    hungerDecayFactor: 0.85,
+    emoji: "🐴",
+  },
+  {
+    id: "kambing",
+    number: "08",
+    name: "Kambing",
+    englishName: "Goat",
+    tagline: "Kreatif, kalem & konsisten",
+    passiveLabel: "+10% XP & tahan lapar",
+    xpBonusPct: 10,
+    hungerDecayFactor: 0.9,
+    emoji: "🐐",
+  },
+  {
+    id: "monyet",
+    number: "09",
+    name: "Monyet",
+    englishName: "Monkey",
+    tagline: "Hacker AI jenius serba bisa",
+    passiveLabel: "+15% XP tiap aktivitas",
+    xpBonusPct: 15,
+    emoji: "🐵",
+  },
+  {
+    id: "ayam",
+    number: "10",
+    name: "Ayam",
+    englishName: "Rooster",
+    tagline: "Bangun pagi, disiplin & produktif",
+    passiveLabel: "+10% Koin di semua game",
+    coinBonusPct: 10,
+    emoji: "🐓",
+  },
+  {
+    id: "anjing",
+    number: "11",
+    name: "Anjing",
+    englishName: "Dog",
+    tagline: "Pendamping AI paling setia",
+    passiveLabel: "Lapar 20% lebih lambat",
+    hungerDecayFactor: 0.8,
+    emoji: "🐶",
+  },
+  {
+    id: "babi",
+    number: "12",
+    name: "Babi",
+    englishName: "Pig",
+    tagline: "Magnet hoki & bonus XindeCoin",
+    passiveLabel: "+15% Koin di semua game",
+    coinBonusPct: 15,
+    emoji: "🐷",
   },
 ];
 
+export function getSpeciesDef(species: PetSpecies): PetSpeciesDef {
+  return PET_SPECIES.find((s) => s.id === species) ?? PET_SPECIES[4]; // fallback Naga
+}
+
+export function petSpriteUrl(species: PetSpecies, stage: 1 | 2 | 3 | number): string {
+  const safeSpecies = sanitizeSpecies(species);
+  const safeStage = stage >= 3 ? 3 : stage === 2 ? 2 : 1;
+  return `/pets/${safeSpecies}-s${safeStage}.webp`;
+}
+
+export type PetLevelInfo = {
+  xp: number;
+  level: number;
+  currentLevelMinXp: number;
+  nextLevelXp: number;
+  progressPct: number;
+};
+
+// Smooth XP curve for Lv.1 .. Lv.15+
+const PET_LEVEL_XP: number[] = [
+  0, // Lv 1
+  50, // Lv 2
+  120, // Lv 3
+  210, // Lv 4
+  320, // Lv 5 -> EVOLUSI 2!
+  460, // Lv 6
+  630, // Lv 7
+  830, // Lv 8
+  1060, // Lv 9
+  1320, // Lv 10 -> EVOLUSI 3 (FINAL APEX)!
+  1620, // Lv 11
+  1960, // Lv 12
+  2340, // Lv 13
+  2760, // Lv 14
+  3220, // Lv 15
+];
+
+export function petLevelFromXp(rawXp: number): PetLevelInfo {
+  const xp = Math.max(0, Math.floor(Number(rawXp) || 0));
+  let level = 1;
+  for (let i = 0; i < PET_LEVEL_XP.length; i++) {
+    if (xp >= PET_LEVEL_XP[i]) {
+      level = i + 1;
+    }
+  }
+  const currentLevelMinXp = PET_LEVEL_XP[level - 1] ?? 0;
+  const nextLevelXp =
+    PET_LEVEL_XP[level] ?? currentLevelMinXp + 500;
+  const progressPct = Math.min(
+    100,
+    Math.max(
+      0,
+      Math.round(((xp - currentLevelMinXp) / Math.max(1, nextLevelXp - currentLevelMinXp)) * 100),
+    ),
+  );
+  return { xp, level, currentLevelMinXp, nextLevelXp, progressPct };
+}
+
 export type PetStageInfo = {
-  stage: number;
+  stage: 1 | 2 | 3;
   title: string;
-  minModules: number;
-  nextModules: number | null;
+  minLevel: number;
+  nextEvolutionLevel: number | null;
+  coinBonusPct: number;
 };
 
 export const PET_STAGES: PetStageInfo[] = [
-  { stage: 1, title: "Rookie Seed", minModules: 0, nextModules: 1 },
-  { stage: 2, title: "Junior Agent", minModules: 1, nextModules: 2 },
-  { stage: 3, title: "Autonomous Builder", minModules: 2, nextModules: 3 },
-  { stage: 4, title: "Grand AI Architect", minModules: 3, nextModules: null },
+  { stage: 1, title: "Bio-Mech Rookie", minLevel: 1, nextEvolutionLevel: 5, coinBonusPct: 0 },
+  { stage: 2, title: "Bio-Mech Upgrade", minLevel: 5, nextEvolutionLevel: 10, coinBonusPct: 15 },
+  { stage: 3, title: "Final Apex Overdrive", minLevel: 10, nextEvolutionLevel: null, coinBonusPct: 30 },
 ];
+
+export function computePetStageByLevel(level: number): PetStageInfo {
+  const lv = Math.max(1, Math.floor(Number(level) || 1));
+  if (lv >= 10) return PET_STAGES[2];
+  if (lv >= 5) return PET_STAGES[1];
+  return PET_STAGES[0];
+}
+
+/** Convenience wrapper from raw XP -> Evolution Stage (1, 2, or 3). */
+export function computePetStage(xpOrLevel: number, isLevel = false): PetStageInfo {
+  if (isLevel) return computePetStageByLevel(xpOrLevel);
+  return computePetStageByLevel(petLevelFromXp(xpOrLevel).level);
+}
 
 export type PetFoodItem = {
   id: string;
   name: string;
   icon: string;
   cost: number;
+  hungerGain: number;
+  healthGain: number;
   energyGain: number;
   moodGain: number;
+  xpGain: number;
   description: string;
 };
 
@@ -64,27 +256,36 @@ export const PET_FOOD_CATALOG: PetFoodItem[] = [
     name: "Prompt Espresso",
     icon: "☕",
     cost: 15,
+    hungerGain: 35,
+    healthGain: 15,
     energyGain: 25,
     moodGain: 15,
-    description: "Boost energi instan biar pet siap main lagi.",
+    xpGain: 10,
+    description: "Cepat redakan lapar + isi energi & +10 XP.",
   },
   {
     id: "gpu_ramen",
     name: "GPU Ramen",
     icon: "🍜",
     cost: 35,
+    hungerGain: 70,
+    healthGain: 35,
     energyGain: 60,
     moodGain: 35,
-    description: "Makanan favorit AI Agent — isi tenaga & mood tinggi.",
+    xpGain: 20,
+    description: "Makanan favorit Shio Cyber — pulihkan lapar, HP & +20 XP.",
   },
   {
     id: "quantum_feast",
     name: "Quantum Feast",
     icon: "🍱",
     cost: 60,
+    hungerGain: 100,
+    healthGain: 100,
     energyGain: 100,
     moodGain: 100,
-    description: "Full Energy 100% + Full Mood 100% seketika!",
+    xpGain: 35,
+    description: "Full 100% Hunger, Health, Energy & Mood + 35 XP!",
   },
 ];
 
@@ -193,9 +394,9 @@ export type ArcadeConfig = {
 
 export const DEFAULT_ARCADE_CONFIG: ArcadeConfig = {
   enabled: true,
-  headline: "Adopsi AI Pet-mu, Main Bareng & Tukar Koin Jadi Modul AI Gratis!",
+  headline: "Pilih 1 dari 12 Shio Cyber Pets, Evolusikan & Tukar Koin Jadi Modul AI Gratis!",
   subheadline:
-    "Rawat AI Agent pribadimu, kumpulkan XindeCoin dari mini-game seru, dan ajari pet-mu skill baru untuk membuka modul, prompt pack, dan webinar XindeLabs.",
+    "Rawat Shio AI Pet pribadimu (jangan sampai kelaparan!), kumpulkan XindeCoin & XP dari mini-game seru, berevolusi hingga Final Apex, dan buka modul AI XindeLabs.",
   games: {
     arena_io: { enabled: true },
     cyber_dash: { enabled: true },
@@ -246,11 +447,18 @@ export type PetProfile = {
   whatsapp: string;
   petName: string;
   species: PetSpecies;
+  xp: number;
   coins: number;
   totalCoinsEarned: number;
+  hunger: number; // 0..100 (100 = kenyang penuh)
+  health: number; // 0..100 (0 = meninggal)
   energy: number; // 0..100
   mood: number; // 0..100
-  intelligence: number; // grows with unlocked modules
+  intelligence: number;
+  isDead: boolean;
+  diedAt?: string | null;
+  deathCount: number;
+  lastXpLost?: number;
   ownedAccessories: string[];
   equippedAccessories: string[];
   unlockedModules: string[];
@@ -308,34 +516,135 @@ export function normalizeArcadeConfig(raw: unknown): ArcadeConfig {
   };
 }
 
-export function computePetStage(unlockedModulesCount: number): PetStageInfo {
-  const n = Math.max(0, Math.floor(Number(unlockedModulesCount) || 0));
-  let current = PET_STAGES[0];
-  for (const s of PET_STAGES) {
-    if (n >= s.minModules) current = s;
-  }
-  return current;
+export function sanitizeSpecies(raw: unknown): PetSpecies {
+  const s = String(raw || "").trim().toLowerCase();
+  if (PET_SPECIES.some((p) => p.id === s)) return s as PetSpecies;
+  // Backward compatibility for Phase 4 legacy starter IDs
+  if (s === "hermes" || s === "dragon") return "naga";
+  if (s === "neko") return "macan";
+  return "naga";
 }
 
-/**
- * Gently decay energy & mood over elapsed hours (minimum floor 20 so pet never "dies" or frustrates users).
- */
-export function applyPetDecay(profile: PetProfile, now: Date = new Date()): PetProfile {
-  const last = new Date(profile.updatedAt || profile.createdAt || now.toISOString());
-  if (Number.isNaN(last.getTime())) return profile;
-  const elapsedHours = Math.max(0, (now.getTime() - last.getTime()) / (1000 * 60 * 60));
-  if (elapsedHours < 1) return profile;
-
-  const energyDrop = Math.floor(elapsedHours * 2);
-  const moodDrop = Math.floor(elapsedHours * 1.5);
+/** Normalize legacy saved profiles to ensure new survival fields exist. */
+export function normalizePetProfile(raw: PetProfile): PetProfile {
   return {
-    ...profile,
-    energy: Math.max(20, Math.min(100, profile.energy - energyDrop)),
-    mood: Math.max(25, Math.min(100, profile.mood - moodDrop)),
+    ...raw,
+    species: sanitizeSpecies(raw.species),
+    xp: typeof raw.xp === "number" ? raw.xp : (raw.unlockedModules?.length || 0) * 80 + (raw.gamesPlayed || 0) * 20,
+    hunger: typeof raw.hunger === "number" ? raw.hunger : 100,
+    health: typeof raw.health === "number" ? raw.health : 100,
+    energy: typeof raw.energy === "number" ? raw.energy : 100,
+    mood: typeof raw.mood === "number" ? raw.mood : 100,
+    isDead: Boolean(raw.isDead),
+    diedAt: raw.diedAt ?? null,
+    deathCount: Number(raw.deathCount || 0),
+    ownedAccessories: Array.isArray(raw.ownedAccessories) ? raw.ownedAccessories : [],
+    equippedAccessories: Array.isArray(raw.equippedAccessories) ? raw.equippedAccessories : [],
+    unlockedModules: Array.isArray(raw.unlockedModules) ? raw.unlockedModules : [],
+    highScores: raw.highScores && typeof raw.highScores === "object" ? raw.highScores : {},
   };
 }
 
-export function sanitizeSpecies(raw: unknown): PetSpecies {
-  if (raw === "neko" || raw === "dragon" || raw === "hermes") return raw;
-  return "hermes";
+/**
+ * Survival Tamagotchi decay over elapsed hours:
+ * - Hunger drops ~4%/hr (full 100% lasts ~25 hrs; Kerbau/Anjing/Kuda decay slower via passive)
+ * - Once Hunger < 30%: Pet is starving -> loses 5 XP per 4 starving hours & Health drops ~5%/hr (7%/hr at Hunger 0)
+ * - If Health reaches 0 (~48-54 hrs neglected): Pet dies (isDead = true) -> requires Reborn reset!
+ */
+export function applyPetDecay(rawProfile: PetProfile, now: Date = new Date()): PetProfile {
+  const profile = normalizePetProfile(rawProfile);
+  if (profile.isDead) return profile;
+
+  const last = new Date(profile.updatedAt || profile.createdAt || now.toISOString());
+  if (Number.isNaN(last.getTime())) return profile;
+  const elapsedHours = Math.max(0, (now.getTime() - last.getTime()) / (1000 * 60 * 60));
+  if (elapsedHours < 0.5) return profile;
+
+  const speciesDef = getSpeciesDef(profile.species);
+  const hungerRate = 4 * (speciesDef.hungerDecayFactor ?? 1);
+
+  const hungerDrop = elapsedHours * hungerRate;
+  const nextHunger = Math.max(0, Math.round(profile.hunger - hungerDrop));
+
+  // Calculate how many hours were spent starving (hunger < 30) and critical (hunger === 0)
+  const hoursUntilStarving = Math.max(0, (profile.hunger - 30) / hungerRate);
+  const starvingHours = Math.max(0, elapsedHours - hoursUntilStarving);
+
+  const hoursUntilZeroHunger = Math.max(0, profile.hunger / hungerRate);
+  const zeroHungerHours = Math.max(0, elapsedHours - hoursUntilZeroHunger);
+  const mildStarvingHours = Math.max(0, starvingHours - zeroHungerHours);
+
+  const xpLoss = Math.floor(starvingHours / 4) * 5;
+  const nextXp = Math.max(0, profile.xp - xpLoss);
+
+  const healthDrop = mildStarvingHours * 4.5 + zeroHungerHours * 6.5;
+  const nextHealth = Math.max(0, Math.round(profile.health - healthDrop));
+
+  const energyDrop = Math.floor(elapsedHours * 2);
+  const moodDrop = Math.floor(elapsedHours * (starvingHours > 0 ? 3 : 1.5));
+
+  if (nextHealth <= 0) {
+    return {
+      ...profile,
+      xp: nextXp,
+      hunger: 0,
+      health: 0,
+      energy: 0,
+      mood: 0,
+      isDead: true,
+      diedAt: now.toISOString(),
+      lastXpLost: xpLoss,
+    };
+  }
+
+  return {
+    ...profile,
+    xp: nextXp,
+    hunger: nextHunger,
+    health: nextHealth,
+    energy: Math.max(10, Math.min(100, profile.energy - energyDrop)),
+    mood: Math.max(10, Math.min(100, profile.mood - moodDrop)),
+    lastXpLost: xpLoss > 0 ? xpLoss : 0,
+  };
+}
+
+/**
+ * Reborn after Pet death:
+ * - Resets XP, Level, Evolution, Coins (25 starter), Hunger/Health/Energy/Mood -> 100
+ * - Drops 1 owned accessory (last acquired) as a real consequence!
+ * - Keeps unlockedModules 100% safe!
+ */
+export function rebornPetProfile(
+  rawProfile: PetProfile,
+  newSpecies: PetSpecies,
+  newPetName: string,
+  now: Date = new Date(),
+): { profile: PetProfile; lostAccessoryId: string | null } {
+  const current = normalizePetProfile(rawProfile);
+  const owned = [...current.ownedAccessories];
+  const lostAccessoryId = owned.length > 0 ? owned.pop()! : null;
+  const nextEquipped = current.equippedAccessories.filter((id) => id !== lostAccessoryId);
+  const nowIso = now.toISOString();
+
+  const profile: PetProfile = {
+    ...current,
+    species: sanitizeSpecies(newSpecies),
+    petName: newPetName.trim().slice(0, 32) || `${getSpeciesDef(newSpecies).name} Cyber`,
+    xp: 0,
+    coins: 25,
+    hunger: 100,
+    health: 100,
+    energy: 100,
+    mood: 100,
+    isDead: false,
+    diedAt: null,
+    deathCount: (current.deathCount || 0) + 1,
+    lastXpLost: 0,
+    ownedAccessories: owned,
+    equippedAccessories: nextEquipped,
+    // unlockedModules preserved!
+    updatedAt: nowIso,
+  };
+
+  return { profile, lostAccessoryId };
 }
