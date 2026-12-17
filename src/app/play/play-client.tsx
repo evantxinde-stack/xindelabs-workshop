@@ -17,9 +17,11 @@ import {
   type PetSpecies,
 } from "@/lib/xindepet";
 import { PetAvatar } from "@/components/arcade/PetAvatar";
+import { WebtoonIntro } from "@/components/arcade/WebtoonIntro";
 import { AiArenaGame } from "@/components/arcade/AiArenaGame";
 import { CyberDashGame } from "@/components/arcade/CyberDashGame";
 import { playGameSound } from "@/components/CelebrationOverlay";
+import { playPetVoice } from "@/lib/pet-sounds";
 
 type LeaderboardRow = {
   petName: string;
@@ -37,17 +39,21 @@ type LeaderboardRow = {
 };
 
 const STORAGE_EMAIL_KEY = "xindepet_player_email";
+const STORAGE_STORY_KEY = "xindepet_story_seen";
+const STORAGE_MUTE_KEY = "xindepet_sound_muted";
 
 export default function XindePetClient({ initialConfig }: { initialConfig: ArcadeConfig }) {
   const [config, setConfig] = useState<ArcadeConfig>(initialConfig);
   const [profile, setProfile] = useState<PetProfile | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [booting, setBooting] = useState(true);
+  const [showStory, setShowStory] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(false);
 
   // Adoption / Reborn form
   const [returningMode, setReturningMode] = useState(false);
   const [species, setSpecies] = useState<PetSpecies>("naga");
-  const [petName, setPetName] = useState("Naga Cyber");
+  const [petName, setPetName] = useState("Cyber Dragon");
   const [ownerName, setOwnerName] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
@@ -80,20 +86,46 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
 
   useEffect(() => {
     let savedEmail = "";
+    let storySeen = false;
     try {
       savedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || "";
+      storySeen = localStorage.getItem(STORAGE_STORY_KEY) === "1";
+      if (localStorage.getItem(STORAGE_MUTE_KEY) === "1") setSoundMuted(true);
     } catch {}
     const qs = savedEmail ? `?email=${encodeURIComponent(savedEmail)}` : "";
     fetch(`/api/arcade/pet${qs}`)
       .then((r) => r.json())
       .then((json) => {
         if (json.config) setConfig(json.config);
-        if (json.profile) setProfile(json.profile);
+        if (json.profile) {
+          setProfile(json.profile);
+        } else if (!storySeen) {
+          setShowStory(true);
+        }
         if (Array.isArray(json.leaderboard)) setLeaderboard(json.leaderboard);
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!storySeen) setShowStory(true);
+      })
       .finally(() => setBooting(false));
   }, []);
+
+  function toggleSoundMute() {
+    setSoundMuted((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(STORAGE_MUTE_KEY, next ? "1" : "0");
+      } catch {}
+      return next;
+    });
+  }
+
+  function finishStory() {
+    try {
+      localStorage.setItem(STORAGE_STORY_KEY, "1");
+    } catch {}
+    setShowStory(false);
+  }
 
   async function handleAdopt(e: React.FormEvent) {
     e.preventDefault();
@@ -105,7 +137,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         const res = await fetch(`/api/arcade/pet?email=${encodeURIComponent(cleanEmail)}`);
         const json = await res.json();
         if (!json.profile) {
-          setFormError("Email belum punya Pet. Yuk pilih 1 dari 12 Shio & adopsi baru!");
+          setFormError("Email belum punya Pet. Yuk pilih Cyber Pet & adopsi baru!");
           return;
         }
         setProfile(json.profile);
@@ -281,7 +313,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
     const lv = petLevelFromXp(profile.xp);
     const stg = computePetStage(lv.level, true);
     const sp = getSpeciesDef(profile.species);
-    const text = `Aku pelihara Shio ${sp.name} "${profile.petName}" (Lv.${lv.level} · Evolusi ${stg.stage} ${stg.title}) di XindePet Arcade! Kumpulin XindeCoin bisa ditukar modul AI gratis. Main bareng yuk: https://xindelabs.web.id/play`;
+    const text = `Aku pelihara Cyber ${sp.name} "${profile.petName}" (Lv.${lv.level} · Evolusi ${stg.stage} ${stg.title}) di XindePet Arcade! Kumpulin XindeCoin bisa ditukar modul AI gratis. Main bareng yuk: https://xindelabs.web.id/play`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   }
 
@@ -321,12 +353,27 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               xindelabs<span className="text-[#00FF88]">.</span>
             </span>
             <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#00FF88]">
-              12 SHIO CYBER PETS
+              CYBER PET ARCADE
             </span>
           </Link>
 
           {profile ? (
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowStory(true)}
+                className="rounded-lg border border-white/15 px-2.5 py-1 font-mono text-[11px] text-white/70 hover:border-[#00FF88]/50 hover:text-[#00FF88]"
+              >
+                📖 Story
+              </button>
+              <button
+                type="button"
+                onClick={toggleSoundMute}
+                aria-label="Toggle sound"
+                className="rounded-lg border border-white/15 px-2 py-1 text-xs text-white/70 hover:text-white"
+              >
+                {soundMuted ? "🔇" : "🔊"}
+              </button>
               <span className="hidden rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1 font-mono text-[11px] font-bold text-[#00FF88] sm:inline-block">
                 Lv.{petLv.level} · Evo {stage.stage}
               </span>
@@ -342,12 +389,31 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               </button>
             </div>
           ) : (
-            <Link
-              href="https://learn.xindelabs.web.id"
-              className="font-mono text-xs text-white/60 hover:text-[#00FF88]"
-            >
-              Member Area ↗
-            </Link>
+            <div className="flex items-center gap-2.5">
+              {!showStory ? (
+                <button
+                  type="button"
+                  onClick={() => setShowStory(true)}
+                  className="rounded-lg border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1 font-mono text-[11px] font-bold text-[#00FF88]"
+                >
+                  📖 Prolog
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={toggleSoundMute}
+                aria-label="Toggle sound"
+                className="rounded-lg border border-white/15 px-2 py-1 text-xs text-white/70 hover:text-white"
+              >
+                {soundMuted ? "🔇" : "🔊"}
+              </button>
+              <Link
+                href="https://learn.xindelabs.web.id"
+                className="font-mono text-xs text-white/60 hover:text-[#00FF88]"
+              >
+                Member Area ↗
+              </Link>
+            </div>
           )}
         </div>
       </header>
@@ -443,14 +509,20 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
       <main className="mx-auto max-w-5xl px-4 py-8">
         {booting ? (
           <div className="py-24 text-center font-mono text-xs text-white/50">
-            Menyiapkan 12 Shio Cyber Pets...
+            Menyiapkan Cyber Pets...
           </div>
+        ) : showStory ? (
+          <WebtoonIntro
+            muted={soundMuted}
+            onToggleMute={toggleSoundMute}
+            onComplete={finishStory}
+          />
         ) : !profile ? (
-          /* ===================== ADOPTION SCREEN (12 SHIO PICKER + LEAD CAPTURE) ===================== */
+          /* ===================== ADOPTION SCREEN (CYBER PET PICKER + LEAD CAPTURE) ===================== */
           <div className="space-y-8">
             <div className="text-center max-w-3xl mx-auto">
               <span className="inline-flex items-center gap-2 rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-3 py-1 font-mono text-[11px] font-bold text-[#00FF88]">
-                🐉 XINDELABS // 12 SHIO CYBER PETS
+                🐉 XINDELABS // CYBER PETS
               </span>
               <h1 className="mt-4 text-3xl font-black leading-tight tracking-tight text-white sm:text-5xl">
                 {config.headline}
@@ -459,11 +531,11 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             </div>
 
             <div className="grid items-start gap-6 lg:grid-cols-[1.25fr_0.75fr]">
-              {/* 12 Shio Selector Grid */}
+              {/* Cyber Pet Selector Grid */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#00FF88]">
-                    1. Pilih 1 dari 12 Shio Cyber Pets
+                    1. Pilih Cyber Pet Kamu
                   </p>
                   <span className="font-mono text-[11px] text-white/50">
                     Terpilih: <strong className="text-white">{mySpeciesDef.name}</strong>
@@ -479,7 +551,8 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                         type="button"
                         onClick={() => {
                           setSpecies(sp.id);
-                          setPetName(`${sp.name} Cyber`);
+                          setPetName(`Cyber ${sp.name}`);
+                          playPetVoice(sp.id, soundMuted);
                         }}
                         className={`rounded-2xl border p-2 text-center transition ${
                           selected
@@ -499,10 +572,10 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                   })}
                 </div>
 
-                {/* Evolution Preview Strip for Selected Shio */}
+                {/* Evolution Preview Strip for Selected Cyber Pet */}
                 <div className="rounded-2xl border border-[#163020] bg-[#0A140E] p-4">
                   <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#00FF88]">
-                    ⚡ Preview 3 Tahap Evolusi — Shio {mySpeciesDef.name} ({mySpeciesDef.passiveLabel})
+                    ⚡ Preview 3 Tahap Evolusi — Cyber {mySpeciesDef.name} ({mySpeciesDef.passiveLabel})
                   </p>
                   <div className="mt-3 grid grid-cols-3 gap-3 text-center">
                     {[
@@ -531,7 +604,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                       {returningMode ? "// lanjut rawat pet" : "// 2. adopsi gratis (+25 koin)"}
                     </p>
                     <h2 className="mt-1 text-xl font-bold text-white">
-                      {returningMode ? "Masuk ke Pet Kamu" : `Adopsi Shio ${mySpeciesDef.name}`}
+                      {returningMode ? "Masuk ke Pet Kamu" : `Adopsi Cyber ${mySpeciesDef.name}`}
                     </h2>
                   </div>
                   <button
@@ -657,9 +730,9 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             >
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                  // pilih shio cyber pet baru untuk mulai ulang
+                  // pilih cyber pet baru untuk mulai ulang
                 </p>
-                <h3 className="mt-1 text-lg font-bold text-white">🔄 Reborn Shio Pet Baru</h3>
+                <h3 className="mt-1 text-lg font-bold text-white">🔄 Reborn Cyber Pet Baru</h3>
               </div>
 
               <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
@@ -778,7 +851,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                       EVO {stage.stage} · {stage.title}
                     </span>
                     <span className="font-mono text-[11px] text-white/55">
-                      Shio {mySpeciesDef.name} ({mySpeciesDef.passiveLabel})
+                      Cyber {mySpeciesDef.name} ({mySpeciesDef.passiveLabel})
                     </span>
                   </div>
 
@@ -791,6 +864,8 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                       isDead={profile.isDead}
                       size={230}
                       celebrating={celebrating}
+                      interactive
+                      muted={soundMuted}
                     />
                   </div>
 
@@ -1150,7 +1225,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             {tab === "leaderboard" ? (
               <div className="rounded-3xl border border-[#163020] bg-[#0A140E] p-5">
                 <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                  // top 10 shio cyber pets
+                  // top 10 cyber pets
                 </p>
                 <h2 className="mt-1 text-xl font-bold text-white">🏆 Hall of Fame XindePet</h2>
                 {leaderboard.length === 0 ? (

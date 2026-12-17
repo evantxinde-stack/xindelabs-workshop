@@ -31,7 +31,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "tikus",
     number: "01",
-    name: "Tikus",
+    name: "Rat",
     englishName: "Rat",
     tagline: "Cerdik, gesit & cepat naik level",
     passiveLabel: "+15% XP tiap aktivitas",
@@ -41,7 +41,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "kerbau",
     number: "02",
-    name: "Kerbau",
+    name: "Ox",
     englishName: "Ox",
     tagline: "Tangguh & paling tahan lapar",
     passiveLabel: "Lapar 25% lebih lambat",
@@ -51,7 +51,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "macan",
     number: "03",
-    name: "Macan",
+    name: "Tiger",
     englishName: "Tiger",
     tagline: "Predator cyber penghancur wave",
     passiveLabel: "+10% Koin di semua game",
@@ -61,7 +61,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "kelinci",
     number: "04",
-    name: "Kelinci",
+    name: "Rabbit",
     englishName: "Rabbit",
     tagline: "Sprinter jetpack super lincah",
     passiveLabel: "+10% Koin & +5% XP",
@@ -72,7 +72,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "naga",
     number: "05",
-    name: "Naga",
+    name: "Dragon",
     englishName: "Dragon",
     tagline: "Penguasa AI Agent berdaya tinggi",
     passiveLabel: "+12% Koin di semua game",
@@ -82,7 +82,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "ular",
     number: "06",
-    name: "Ular",
+    name: "Snake",
     englishName: "Snake",
     tagline: "Strategis, tajam & penuh taktik",
     passiveLabel: "+12% XP tiap aktivitas",
@@ -92,7 +92,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "kuda",
     number: "07",
-    name: "Kuda",
+    name: "Horse",
     englishName: "Horse",
     tagline: "Stamina tinggi siap sprint harian",
     passiveLabel: "Lapar 15% lebih lambat",
@@ -102,7 +102,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "kambing",
     number: "08",
-    name: "Kambing",
+    name: "Goat",
     englishName: "Goat",
     tagline: "Kreatif, kalem & konsisten",
     passiveLabel: "+10% XP & tahan lapar",
@@ -113,7 +113,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "monyet",
     number: "09",
-    name: "Monyet",
+    name: "Monkey",
     englishName: "Monkey",
     tagline: "Hacker AI jenius serba bisa",
     passiveLabel: "+15% XP tiap aktivitas",
@@ -123,7 +123,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "ayam",
     number: "10",
-    name: "Ayam",
+    name: "Rooster",
     englishName: "Rooster",
     tagline: "Bangun pagi, disiplin & produktif",
     passiveLabel: "+10% Koin di semua game",
@@ -133,7 +133,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "anjing",
     number: "11",
-    name: "Anjing",
+    name: "Dog",
     englishName: "Dog",
     tagline: "Pendamping AI paling setia",
     passiveLabel: "Lapar 20% lebih lambat",
@@ -143,7 +143,7 @@ export const PET_SPECIES: PetSpeciesDef[] = [
   {
     id: "babi",
     number: "12",
-    name: "Babi",
+    name: "Pig",
     englishName: "Pig",
     tagline: "Magnet hoki & bonus XindeCoin",
     passiveLabel: "+15% Koin di semua game",
@@ -273,7 +273,7 @@ export const PET_FOOD_CATALOG: PetFoodItem[] = [
     energyGain: 60,
     moodGain: 35,
     xpGain: 20,
-    description: "Makanan favorit Shio Cyber — pulihkan lapar, HP & +20 XP.",
+    description: "Makanan favorit Cyber Pet — pulihkan lapar, HP & +20 XP.",
   },
   {
     id: "quantum_feast",
@@ -394,9 +394,9 @@ export type ArcadeConfig = {
 
 export const DEFAULT_ARCADE_CONFIG: ArcadeConfig = {
   enabled: true,
-  headline: "Pilih 1 dari 12 Shio Cyber Pets, Evolusikan & Tukar Koin Jadi Modul AI Gratis!",
+  headline: "Pilih Cyber Pet-mu, Evolusikan & Tukar Koin Jadi Modul AI Gratis!",
   subheadline:
-    "Rawat Shio AI Pet pribadimu (jangan sampai kelaparan!), kumpulkan XindeCoin & XP dari mini-game seru, berevolusi hingga Final Apex, dan buka modul AI XindeLabs.",
+    "Rawat Cyber Pet pribadimu (jangan sampai kelaparan!), kumpulkan XindeCoin & XP dari mini-game seru, berevolusi hingga Final Apex, dan buka modul AI XindeLabs.",
   games: {
     arena_io: { enabled: true },
     cyber_dash: { enabled: true },

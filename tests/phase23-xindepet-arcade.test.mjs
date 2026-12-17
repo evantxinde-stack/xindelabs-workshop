@@ -126,4 +126,18 @@ test("Phase 23: XindePet routes, reborn action, lead dedupe, and Admin Arcade ex
 
   const sidebar = fs.readFileSync(path.join(root, "src/components/AdminSidebar.tsx"), "utf8");
   assert.match(sidebar, /\/admin\/arcade/);
+
+  // Webtoon 4-panel illustrations & sound/intro wiring
+  for (let i = 1; i <= 4; i++) {
+    const storyPath = path.join(root, `public/pets/story-${i}.webp`);
+    assert.ok(fs.existsSync(storyPath), `Missing Webtoon story panel: ${storyPath}`);
+  }
+  const sounds = fs.readFileSync(path.join(root, "src/lib/pet-sounds.ts"), "utf8");
+  assert.match(sounds, /PrologBgmController/);
+  for (const sp of PET_SPECIES) {
+    assert.match(sounds, new RegExp(`case "${sp.id}"`));
+  }
+  const playClient = fs.readFileSync(path.join(root, "src/app/play/play-client.tsx"), "utf8");
+  assert.match(playClient, /WebtoonIntro/);
+  assert.match(playClient, /playPetVoice/);
 });
