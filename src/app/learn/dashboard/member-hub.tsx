@@ -22,7 +22,14 @@ import {
   type MemberOnboardingProfile,
   type PromptVaultItem,
 } from "@/lib/learning-paths";
-import type { LeaderboardEntry, MemberLevelInfo } from "@/lib/gamification";
+import {
+  LEVEL_PERKS,
+  type DailyQuestItem,
+  type LeaderboardEntry,
+  type LearningStreakInfo,
+  type MemberBadgeItem,
+  type MemberLevelInfo,
+} from "@/lib/gamification";
 
 type TabKey = "community" | "classroom" | "resources" | "about";
 
@@ -93,6 +100,9 @@ type Props = {
   initialOnboarding?: MemberOnboardingProfile | null;
   myLevel?: MemberLevelInfo;
   leaderboard?: LeaderboardEntry[];
+  streakInfo?: LearningStreakInfo;
+  dailyQuests?: DailyQuestItem[];
+  badges?: MemberBadgeItem[];
   accountMenu?: ReactNode;
 };
 
@@ -207,6 +217,9 @@ export default function MemberHub({
   initialOnboarding = null,
   myLevel,
   leaderboard = [],
+  streakInfo,
+  dailyQuests = [],
+  badges = [],
   accountMenu,
 }: Props) {
   const [tab, setTab] = useState<TabKey>(initialTab);
@@ -1029,6 +1042,163 @@ export default function MemberHub({
                 </section>
               );
             })() : null}
+
+            {/* Gamification HUD: Learning Streak + Daily Quests + Badges & XP Perks */}
+            {!q && (streakInfo || dailyQuests.length > 0 || badges.length > 0) ? (
+              <section className="grid gap-4 lg:grid-cols-3">
+                {/* 1. Learning Streak & Level Progress */}
+                <div className="rounded-2xl border border-[#163020] bg-[#0A140E] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#00FF88]">
+                      // learning streak
+                    </p>
+                    {myLevel ? (
+                      <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#00FF88]">
+                        Lv.{myLevel.level} {myLevel.title} · {myLevel.xp} XP
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-3 flex items-baseline gap-2">
+                    <span className="text-2xl font-black text-white">
+                      🔥 {streakInfo?.currentStreak ?? 0} Hari
+                    </span>
+                    <span className="font-mono text-[11px] text-white/45">
+                      {streakInfo?.activeToday
+                        ? "Aktif hari ini ✓"
+                        : "Selesaikan 1 ep untuk nyalakan streak"}
+                    </span>
+                  </div>
+                  {streakInfo?.weekDays?.length ? (
+                    <div className="mt-3.5 grid grid-cols-7 gap-1.5">
+                      {streakInfo.weekDays.map((d) => (
+                        <div
+                          key={d.dateKey}
+                          className={`flex flex-col items-center rounded-lg border py-1.5 font-mono text-[10px] ${
+                            d.active
+                              ? "border-[#00FF88]/50 bg-[#00FF88]/15 text-[#00FF88]"
+                              : d.isToday
+                                ? "border-white/25 bg-white/5 text-white/75"
+                                : "border-white/5 bg-black/20 text-white/35"
+                          }`}
+                        >
+                          <span>{d.label}</span>
+                          <span className="mt-0.5 text-xs">{d.active ? "●" : "○"}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {myLevel ? (
+                    <div className="mt-3.5">
+                      <div className="flex justify-between font-mono text-[10px] text-white/45">
+                        <span>Progress Level</span>
+                        <span>
+                          {myLevel.nextLevelXp
+                            ? `${myLevel.xp}/${myLevel.nextLevelXp} XP`
+                            : "MAX LEVEL"}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 rounded-full bg-white/10">
+                        <div
+                          className="h-1.5 rounded-full bg-[#00FF88] transition-all"
+                          style={{ width: `${myLevel.progressPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* 2. Daily Quests */}
+                <div className="rounded-2xl border border-[#163020] bg-[#0A140E] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#00FF88]">
+                      // misi harian (daily quests)
+                    </p>
+                    <span className="font-mono text-[10px] text-white/55">
+                      {dailyQuests.filter((dq) => dq.done).length}/{dailyQuests.length} selesai
+                    </span>
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    {dailyQuests.map((quest) => (
+                      <div
+                        key={quest.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                          quest.done
+                            ? "border-[#00FF88]/40 bg-[#00FF88]/10 text-[#A7F3D0]"
+                            : "border-white/10 bg-black/25 text-white/80"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span>{quest.done ? "✅" : quest.icon}</span>
+                          <span className={quest.done ? "truncate line-through" : "truncate"}>
+                            {quest.title}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-mono text-[10px] font-bold text-[#00FF88]">
+                          +{quest.xp} XP
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {/* XP Perks Mini Roadmap */}
+                  <div className="mt-3 rounded-xl border border-white/10 bg-black/25 px-3 py-2">
+                    <p className="font-mono text-[9px] uppercase tracking-wider text-white/45">
+                      🎁 Hadiah Level XP
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {LEVEL_PERKS.map((perk) => {
+                        const unlocked = (myLevel?.level ?? 1) >= perk.level;
+                        return (
+                          <span
+                            key={perk.level}
+                            title={perk.reward}
+                            className={`rounded-md border px-2 py-0.5 font-mono text-[10px] ${
+                              unlocked
+                                ? "border-[#00FF88]/40 bg-[#00FF88]/15 text-[#00FF88]"
+                                : "border-white/10 bg-white/[.02] text-white/45"
+                            }`}
+                          >
+                            {perk.icon} Lv.{perk.level}: {perk.reward}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Achievement Badges */}
+                <div className="rounded-2xl border border-[#163020] bg-[#0A140E] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#00FF88]">
+                      // koleksi lencana (badges)
+                    </p>
+                    <span className="font-mono text-[10px] text-white/55">
+                      {badges.filter((b) => b.unlocked).length}/{badges.length} terbuka
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {badges.map((badge) => (
+                      <div
+                        key={badge.id}
+                        title={`${badge.title} — ${badge.requirement}`}
+                        className={`flex flex-col items-center rounded-xl border p-2.5 text-center transition ${
+                          badge.unlocked
+                            ? "border-[#00FF88]/45 bg-[#00FF88]/10 text-white shadow-[0_0_20px_-10px_rgba(0,255,136,0.5)]"
+                            : "border-white/10 bg-black/25 text-white/40 opacity-65"
+                        }`}
+                      >
+                        <span className={`text-xl ${badge.unlocked ? "" : "grayscale"}`}>
+                          {badge.icon}
+                        </span>
+                        <p className="mt-1 line-clamp-1 text-[11px] font-bold">{badge.title}</p>
+                        <p className="mt-0.5 font-mono text-[9px] text-[#00FF88]/80">
+                          {badge.unlocked ? "Terbuka ✓" : badge.progressText}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            ) : null}
 
             {/* Compact Track Filter Pills */}
             {learningPaths.length > 0 && !q ? (

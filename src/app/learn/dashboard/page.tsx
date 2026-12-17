@@ -6,7 +6,15 @@ import { type ClassRow } from "../catalog";
 import { billingAccess, isAdminMember, ownsClass } from "../access";
 import { renewalWindow } from "@/lib/billing";
 import { doneLessonIds, nextLesson, progressPct } from "@/lib/learning";
-import { computeLeaderboard, levelFromXp } from "@/lib/gamification";
+import {
+  computeBadges,
+  computeDailyQuests,
+  computeLeaderboard,
+  computeLearningStreak,
+  levelFromXp,
+  toWibDateKey,
+  type MemberQuizPassesMap,
+} from "@/lib/gamification";
 import { parseLessonContent } from "@/lib/lesson-content";
 import { mergeCommunityCircles, resolveMemberCommunityAccess, type CircleSlug } from "@/lib/community";
 import { parseJsonValue } from "@/lib/content";
@@ -76,6 +84,7 @@ export default async function Dashboard({ searchParams }: Props) {
     lbCertsRes,
     lbPostsRes,
     lbCommentsRes,
+    quizPassesRes,
   ] = await Promise.all([
     userEmail
       ? admin.from("members").select("*").eq("email", userEmail).maybeSingle()
@@ -126,8 +135,9 @@ export default async function Dashboard({ searchParams }: Props) {
     admin.from("members").select("email,name").limit(300),
     admin.from("lesson_progress").select("email,completed").limit(1000),
     admin.from("certificates").select("email").limit(500),
-    admin.from("community_posts").select("author_email,author_name").limit(500),
-    admin.from("community_comments").select("author_email,author_name").limit(1000),
+    admin.from("community_posts").select("author_email,author_name,created_at").limit(500),
+    admin.from("community_comments").select("author_email,author_name,created_at").limit(1000),
+    admin.from("settings").select("value").eq("key", "member_quiz_passes").maybeSingle(),
   ]);
 
   const metaMap = (parseJsonValue(metaSettingRes?.data?.value) || {}) as Record<string, unknown>;
@@ -154,7 +164,7 @@ export default async function Dashboard({ searchParams }: Props) {
     ownedIds.length
       ? admin
           .from("lesson_progress")
-          .select("lesson_id,class_id,completed")
+          .select("lesson_id,class_id,completed,completed_at")
           .eq("email", email)
       : Promise.resolve({ data: [] }),
     lockedIds.length
@@ -218,16 +228,52 @@ export default async function Dashboard({ searchParams }: Props) {
     };
   });
 
+  const quizPassesMap = ((parseJsonValue(quizPassesRes?.data?.value) as MemberQuizPassesMap) ||
+    {}) as MemberQuizPassesMap;
   const lb = computeLeaderboard({
     members: lbMembersRes.data ?? [],
     progress: lbProgressRes.data ?? [],
     certificates: lbCertsRes.data ?? [],
     posts: lbPostsRes.error ? [] : (lbPostsRes.data ?? []),
     comments: lbCommentsRes.error ? [] : (lbCommentsRes.data ?? []),
+    quizPasses: quizPassesMap,
     limit: 10,
   });
   const myLbEntry = lb.byEmail.get(email);
   const myLevel = levelFromXp(myLbEntry?.xp ?? 0);
+
+  const todayWib = toWibDateKey(new Date()) || new Date().toISOString().slice(0, 10);
+  const myCompletedRows = (progressRows ?? []).filter((p: any) => p.completed !== false);
+  const myQuizPasses = quizPassesMap[email] || {};
+  const myQuizPassEntries = Object.values(myQuizPasses);
+  const myPostsList = (lbPostsRes.error ? [] : (lbPostsRes.data ?? [])).filter(
+    (p: any) => String(p.author_email || "").toLowerCase() === email,
+  );
+  const myCommentsList = (lbCommentsRes.error ? [] : (lbCommentsRes.data ?? [])).filter(
+    (c: any) => String(c.author_email || "").toLowerCase() === email,
+  );
+
+  const streakInfo = computeLearningStreak([
+    ...myCompletedRows.map((p: any) => p.completed_at),
+    ...myQuizPassEntries.map((q) => q.passedAt),
+  ]);
+
+  const dailyQuests = computeDailyQuests({
+    lessonsCompletedToday: myCompletedRows.filter((p: any) => toWibDateKey(p.completed_at) === todayWib).length,
+    quizzesPassedToday: myQuizPassEntries.filter((q) => q.passedAt && toWibDateKey(q.passedAt) === todayWib).length,
+    communityActionsToday:
+      myPostsList.filter((p: any) => p.created_at && toWibDateKey(p.created_at) === todayWib).length +
+      myCommentsList.filter((c: any) => c.created_at && toWibDateKey(c.created_at) === todayWib).length,
+  });
+
+  const badges = computeBadges({
+    lessonsDone: myCompletedRows.length,
+    currentStreak: streakInfo.currentStreak,
+    longestStreak: streakInfo.longestStreak,
+    quizzesPassed: myQuizPassEntries.length,
+    communityCount: myPostsList.length + myCommentsList.length,
+    certificatesCount: (certRows ?? []).length,
+  });
 
   const allClassById = new Map(allClasses.map((c) => [c.id, c]));
   const allClassBySlug = new Map(allClasses.map((c) => [c.slug, c]));
@@ -337,6 +383,9 @@ export default async function Dashboard({ searchParams }: Props) {
         initialOnboarding={onboardingProfile}
         myLevel={myLevel}
         leaderboard={lb.top}
+        streakInfo={streakInfo}
+        dailyQuests={dailyQuests}
+        badges={badges}
         accountMenu={
           <MemberAccountMenu
             memberName={memberName}

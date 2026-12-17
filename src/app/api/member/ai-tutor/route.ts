@@ -8,7 +8,12 @@ import {
 } from "@/lib/community";
 import { parseJsonValue } from "@/lib/content";
 import { normalizeProductMeta } from "@/lib/product-meta";
-import { aiTutorDailyLimit } from "@/lib/gamification";
+import {
+  aiTutorDailyLimit,
+  levelFromXp,
+  XP_RULES,
+  type MemberQuizPassesMap,
+} from "@/lib/gamification";
 import { generateAiTutorReply, resolveAiProvider } from "@/lib/ai-provider";
 
 const USAGE_KEY = "ai_tutor_daily_usage";
@@ -45,16 +50,39 @@ export async function POST(req: NextRequest) {
 
   const email = (user?.email || "admin@xindelabs.web.id").toLowerCase();
 
-  const [{ data: classes }, { data: orders }, { data: metaSetting }, { data: circlesSetting }, { data: usageRow }] =
-    await Promise.all([
-      admin.from("classes").select("id,slug,product_type").eq("is_published", true),
-      user?.email
-        ? admin.from("orders").select("class_id,product,status").eq("email", user.email).eq("status", "paid")
-        : Promise.resolve({ data: [] }),
-      admin.from("settings").select("value").eq("key", "product_catalog_meta").maybeSingle(),
-      admin.from("settings").select("value").eq("key", "community_circles").maybeSingle(),
-      admin.from("settings").select("value").eq("key", USAGE_KEY).maybeSingle(),
-    ]);
+  const [
+    { data: classes },
+    { data: orders },
+    { data: metaSetting },
+    { data: circlesSetting },
+    { data: usageRow },
+    { data: myProgress },
+    { data: myCerts },
+    { data: myPosts },
+    { data: quizPassesRow },
+  ] = await Promise.all([
+    admin.from("classes").select("id,slug,product_type").eq("is_published", true),
+    user?.email
+      ? admin.from("orders").select("class_id,product,status").eq("email", user.email).eq("status", "paid")
+      : Promise.resolve({ data: [] }),
+    admin.from("settings").select("value").eq("key", "product_catalog_meta").maybeSingle(),
+    admin.from("settings").select("value").eq("key", "community_circles").maybeSingle(),
+    admin.from("settings").select("value").eq("key", USAGE_KEY).maybeSingle(),
+    admin.from("lesson_progress").select("completed").eq("email", email).eq("completed", true),
+    admin.from("certificates").select("id").eq("email", email),
+    admin.from("community_posts").select("id").eq("author_email", email),
+    admin.from("settings").select("value").eq("key", "member_quiz_passes").maybeSingle(),
+  ]);
+
+  const quizPassesMap = ((parseJsonValue(quizPassesRow?.value) as MemberQuizPassesMap) ||
+    {}) as MemberQuizPassesMap;
+  const myQuizCount = Object.keys(quizPassesMap[email] || {}).length;
+  const myXp =
+    (myProgress?.length ?? 0) * XP_RULES.lesson_completed +
+    (myCerts?.length ?? 0) * XP_RULES.certificate_claimed +
+    (myPosts?.length ?? 0) * XP_RULES.community_post +
+    myQuizCount * XP_RULES.quiz_passed;
+  const myLevel = levelFromXp(myXp);
 
   const allCircles = mergeCommunityCircles(parseJsonValue(circlesSetting?.value));
   const ownedClasses = (classes ?? []).filter((c: any) => ownsClass(member, c, orders ?? []));
@@ -71,7 +99,7 @@ export async function POST(req: NextRequest) {
     isAdmin,
   });
 
-  const dailyLimit = aiTutorDailyLimit(access.role, isAdmin);
+  const dailyLimit = aiTutorDailyLimit(access.role, isAdmin, myLevel.level);
   const today = todayKey();
   const usageMap = ((parseJsonValue(usageRow?.value) as Record<string, { date: string; count: number }>) ||
     {}) as Record<string, { date: string; count: number }>;

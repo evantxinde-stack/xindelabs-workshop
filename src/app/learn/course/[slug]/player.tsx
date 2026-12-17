@@ -5,7 +5,13 @@ import Link from "next/link";
 import { progressPct, nextLesson } from "@/lib/learning";
 import { parseLessonContent, renderLessonBodyHtml } from "@/lib/lesson-content";
 import { badgeStyle } from "@/lib/community";
+import { levelFromXp, XP_RULES } from "@/lib/gamification";
 import { MarkdownMessage } from "@/components/MarkdownMessage";
+import {
+  CelebrationOverlay,
+  type CelebrationEvent,
+} from "@/components/CelebrationOverlay";
+import { LessonQuizPanel } from "@/components/LessonQuizPanel";
 
 type QaRow = {
   id: string;
@@ -50,11 +56,15 @@ export default function CoursePlayer({
   lessons,
   initialDone = [],
   existingCertificate = "",
+  initialXp = 0,
+  initialStreak = 0,
 }: {
   cls: any;
   lessons: any[];
   initialDone?: string[];
   existingCertificate?: string;
+  initialXp?: number;
+  initialStreak?: number;
 }) {
   const [selected, setSelected] = useState(() => nextLesson(lessons, initialDone) || lessons[0]);
   const [done, setDone] = useState<string[]>(initialDone);
@@ -62,9 +72,14 @@ export default function CoursePlayer({
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
 
-  // Netflix Theater state
+  // Netflix Theater & Gamification state
   const [cinemaMode, setCinemaMode] = useState(false);
-  const [bottomTab, setBottomTab] = useState<"materi" | "ai" | "qa">("materi");
+  const [bottomTab, setBottomTab] = useState<"materi" | "quiz" | "ai" | "qa">("materi");
+  const [liveXp, setLiveXp] = useState<number>(initialXp);
+  const [liveStreak, setLiveStreak] = useState<number>(initialStreak);
+  const [soundMuted, setSoundMuted] = useState<boolean>(false);
+  const [celebration, setCelebration] = useState<CelebrationEvent | null>(null);
+  const [practiceChecks, setPracticeChecks] = useState<Record<string, boolean>>({});
 
   // Contextual AI Mentor state
   const [aiMessages, setAiMessages] = useState<AiMessage[]>([]);
@@ -116,8 +131,71 @@ export default function CoursePlayer({
     };
   }, [selected?.id]);
 
+  // Load persisted mute preference & per-lesson Misi Praktik checklist
+  useEffect(() => {
+    try {
+      const m = localStorage.getItem("xinde_sound_muted");
+      if (m === "1") setSoundMuted(true);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!selected?.id) return;
+    try {
+      const raw = localStorage.getItem(`xinde_practice_${selected.id}`);
+      setPracticeChecks(raw ? JSON.parse(raw) : {});
+    } catch {
+      setPracticeChecks({});
+    }
+  }, [selected?.id]);
+
+  function toggleSoundMute() {
+    setSoundMuted((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("xinde_sound_muted", next ? "1" : "0");
+      } catch {}
+      return next;
+    });
+  }
+
+  function togglePracticeStep(stepKey: string) {
+    if (!selected?.id) return;
+    setPracticeChecks((prev) => {
+      const next = { ...prev, [stepKey]: !prev[stepKey] };
+      try {
+        localStorage.setItem(`xinde_practice_${selected.id}`, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }
+
+  function triggerXpCelebration(
+    xpEarned: number,
+    title: string,
+    subtitle: string,
+    courseCleared = false,
+  ) {
+    const before = levelFromXp(liveXp);
+    const updatedXp = liveXp + xpEarned;
+    const after = levelFromXp(updatedXp);
+    setLiveXp(updatedXp);
+    const leveledUp = after.level > before.level;
+    setCelebration({
+      id: Date.now(),
+      xpEarned,
+      title,
+      subtitle,
+      levelUp: leveledUp
+        ? { fromLevel: before.level, toLevel: after.level, title: after.title }
+        : null,
+      courseCleared,
+    });
+  }
+
   async function complete() {
     if (!selected) return;
+    const wasAlreadyDone = done.includes(selected.id);
     const response = await fetch("/api/member/progress", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -129,8 +207,18 @@ export default function CoursePlayer({
       return;
     }
     setError("");
-    const next = done.includes(selected.id) ? done : [...done, selected.id];
+    const next = wasAlreadyDone ? done : [...done, selected.id];
     setDone(next);
+    if (!wasAlreadyDone) {
+      if (liveStreak === 0) setLiveStreak(1);
+      const justClearedCourse = lessons.length > 0 && next.length >= lessons.length;
+      triggerXpCelebration(
+        XP_RULES.lesson_completed,
+        "Episode Selesai!",
+        `+${XP_RULES.lesson_completed} XP · ${next.length}/${lessons.length} episode tuntas`,
+        justClearedCourse,
+      );
+    }
     const following = nextLesson(lessons, next);
     if (following) setSelected(following);
   }
@@ -142,7 +230,16 @@ export default function CoursePlayer({
       body: JSON.stringify({ class_id: cls.id }),
     });
     const body = await response.json();
-    setCertificate(body.data?.certificate_number || body.error || "Gagal klaim sertifikat");
+    const certNum = body.data?.certificate_number;
+    setCertificate(certNum || body.error || "Gagal klaim sertifikat");
+    if (certNum && !certificate) {
+      triggerXpCelebration(
+        XP_RULES.certificate_claimed,
+        "Sertifikat Diklaim!",
+        `+${XP_RULES.certificate_claimed} XP · ${certNum}`,
+        false,
+      );
+    }
   }
 
   async function askAiMentor(promptText?: string) {
@@ -251,9 +348,28 @@ export default function CoursePlayer({
     : { body: "", links: [] };
   const bodyHtml = renderLessonBodyHtml(parsed.body);
   const qaCount = qaRows.filter((r) => !r.parent_id).length;
+  const levelInfo = levelFromXp(liveXp);
+  const practiceItems = [
+    { key: "watch", label: "Tonton video / pahami konsep inti episode ini" },
+    ...(selected?.prompt
+      ? [{ key: "prompt", label: "Salin & praktikkan prompt episode ini ke AI" }]
+      : []),
+    { key: "quiz", label: "Uji pemahaman di tab 🎮 Kuis Cepat (+15 XP)" },
+    { key: "complete", label: "Klik Tandai Selesai untuk klaim +20 XP" },
+  ];
+  const practiceDoneCount = practiceItems.filter((it) =>
+    it.key === "complete" ? Boolean(selected && done.includes(selected.id)) : Boolean(practiceChecks[it.key]),
+  ).length;
 
   return (
     <div className="mt-6 space-y-6">
+      <CelebrationOverlay
+        event={celebration}
+        muted={soundMuted}
+        onDismiss={() => setCelebration(null)}
+        onClaimCertificate={pct === 100 && !certificate ? claimCertificate : undefined}
+      />
+
       {/* Top Cinema Control Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#163020] bg-[#0A140E] px-4 py-3">
         <div className="flex items-center gap-3">
@@ -270,7 +386,23 @@ export default function CoursePlayer({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1 font-mono text-[11px] font-bold text-[#00FF88]">
+            ⚡ Lv.{levelInfo.level} · {levelInfo.xp} XP
+          </span>
+          {liveStreak > 0 ? (
+            <span className="rounded-full border border-amber-400/35 bg-amber-500/10 px-2.5 py-1 font-mono text-[11px] font-bold text-amber-300">
+              🔥 {liveStreak} Hari
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={toggleSoundMute}
+            title={soundMuted ? "Aktifkan efek suara XP" : "Matikan efek suara XP"}
+            className="rounded-xl border border-white/15 px-2.5 py-1.5 font-mono text-[11px] text-white/70 transition hover:border-[#00FF88]/50 hover:text-white"
+          >
+            {soundMuted ? "🔇" : "🔊"}
+          </button>
           <button
             type="button"
             onClick={() => setCinemaMode((v) => !v)}
@@ -383,6 +515,17 @@ export default function CoursePlayer({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setBottomTab("quiz")}
+                    className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      bottomTab === "quiz"
+                        ? "bg-[#00FF88] text-[#050A07]"
+                        : "border border-white/15 text-white/65 hover:text-white"
+                    }`}
+                  >
+                    🎮 Kuis Cepat (+15 XP)
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setBottomTab("ai")}
                     className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
                       bottomTab === "ai"
@@ -462,7 +605,82 @@ export default function CoursePlayer({
                         ) : null}
                       </div>
                     ) : null}
+                    {/* Interactive Misi Praktik Episode */}
+                    <div className="rounded-2xl border border-[#163020] bg-[#07130D] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
+                          🛠️ Misi Praktik Episode ({practiceDoneCount}/{practiceItems.length})
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setBottomTab("quiz")}
+                          className="font-mono text-[11px] font-semibold text-[#00FF88] hover:underline"
+                        >
+                          Buka Kuis Cepat (+15 XP) →
+                        </button>
+                      </div>
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        {practiceItems.map((step) => {
+                          const checked =
+                            step.key === "complete"
+                              ? done.includes(selected.id)
+                              : Boolean(practiceChecks[step.key]);
+                          return (
+                            <button
+                              key={step.key}
+                              type="button"
+                              onClick={() => {
+                                if (step.key === "complete") {
+                                  if (!done.includes(selected.id)) complete();
+                                } else {
+                                  togglePracticeStep(step.key);
+                                }
+                              }}
+                              className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
+                                checked
+                                  ? "border-[#00FF88]/40 bg-[#00FF88]/10 text-[#A7F3D0] line-through"
+                                  : "border-white/10 bg-black/25 text-white/80 hover:border-[#00FF88]/40"
+                              }`}
+                            >
+                              <span
+                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border font-mono text-[10px] ${
+                                  checked
+                                    ? "border-[#00FF88] bg-[#00FF88] font-bold text-[#050A07]"
+                                    : "border-white/30"
+                                }`}
+                              >
+                                {checked ? "✓" : ""}
+                              </span>
+                              <span>{step.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
+                ) : null}
+
+                {/* TAB 1.5: INTERACTIVE AI MINI-QUIZ */}
+                {bottomTab === "quiz" ? (
+                  <LessonQuizPanel
+                    lessonId={selected.id}
+                    classTitle={cls.title}
+                    lessonTitle={selected.title}
+                    lessonBody={parsed.body}
+                    lessonPrompt={selected.prompt || ""}
+                    muted={soundMuted}
+                    onPassed={({ score, total, xpEarned, firstTimePass }) => {
+                      if (firstTimePass && xpEarned > 0) {
+                        if (liveStreak === 0) setLiveStreak(1);
+                        triggerXpCelebration(
+                          xpEarned,
+                          `Kuis Lulus (${score}/${total})!`,
+                          `+${xpEarned} Bonus XP · Keren, pemahamanmu tajam!`,
+                          false,
+                        );
+                      }
+                    }}
+                  />
                 ) : null}
 
                 {/* TAB 2: CONTEXTUAL AI MENTOR */}
