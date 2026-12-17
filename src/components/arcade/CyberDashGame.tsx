@@ -153,44 +153,41 @@ export function CyberDashGame({
       buildings.push(g);
     }
 
-    // 5. Player 3D Hoverboard + Original Cyber Pet Artwork Billboard!
+    // 5. Player 3D Sprinting Cyber Pet (with GPU Running Stride + Kinetic Physics + 3D Accessories!)
     const playerGroup = new THREE.Group();
-    const board = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 0.16, 2.0),
-      new THREE.MeshStandardMaterial({
-        color: 0x0a2e1e,
-        emissive: 0x00ff88,
-        emissiveIntensity: 0.55,
-        metalness: 0.8,
-        roughness: 0.2,
-      }),
-    );
-    board.position.y = 0.28;
-    playerGroup.add(board);
 
-    // Underglow ring
-    const underGlow = new THREE.Mesh(
-      new THREE.RingGeometry(0.55, 0.9, 24),
-      new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide, transparent: true, opacity: 0.7 }),
+    // Soft ground contact shadow & subtle speed glow under feet (shrinks when jumping!)
+    const groundShadow = new THREE.Mesh(
+      new THREE.CircleGeometry(0.85, 24),
+      new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
     );
-    underGlow.rotation.x = -Math.PI / 2;
-    underGlow.position.y = 0.06;
-    playerGroup.add(underGlow);
+    groundShadow.rotation.x = -Math.PI / 2;
+    groundShadow.position.y = 0.05;
+    playerGroup.add(groundShadow);
 
-    // Load exact original Cyber Pet artwork as fallback sprite, AND auto-upgrade to real 3D .glb if present!
+    // Load exact original Cyber Pet artwork as fallback sprite, AND auto-upgrade to real animated 3D .glb!
     const safeStg = stage >= 3 ? 3 : stage === 2 ? 2 : 1;
     const texLoader = new THREE.TextureLoader();
     const petTex = texLoader.load(petSpriteUrl(species, safeStg));
     petTex.colorSpace = THREE.SRGBColorSpace;
     const petSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: petTex }));
     petSprite.scale.set(1.9, 1.6, 1);
-    petSprite.position.y = 1.28;
+    petSprite.position.y = 1.15;
     playerGroup.add(petSprite);
 
     const glbHolder = new THREE.Group();
-    glbHolder.position.y = 0.36;
+    glbHolder.position.y = 0.08;
     glbHolder.rotation.y = Math.PI; // face forward down the 3D cyber highway!
     playerGroup.add(glbHolder);
+
+    // Shared GPU Vertex-Shader Uniforms so the 3D pet mesh visibly sprints with alternating left/right leg kicks!
+    const runUniforms = {
+      uRunPhase: { value: 0 },
+      uRunAmp: { value: 1 },
+      uJumpAmt: { value: 0 },
+      uSlideAmt: { value: 0 },
+    };
+
     let accHandle: PetAccessories3DHandle | null = null;
     const glbPath = `/pets/${species}-s${safeStg}.glb`;
     new GLTFLoader().load(
@@ -199,10 +196,85 @@ export function CyberDashGame({
         const m = gltf.scene;
         const box = new THREE.Box3().setFromObject(m);
         const sz = box.getSize(new THREE.Vector3());
-        const scale = 1.6 / (Math.max(sz.x, sz.y, sz.z) || 1);
+        const scale = 1.85 / (Math.max(sz.x, sz.y, sz.z) || 1);
         m.scale.setScalar(scale);
         const center = box.getCenter(new THREE.Vector3());
         m.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+
+        // Inject lightweight GPU vertex-shader procedural running stride onto every mesh material!
+        m.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh || !mesh.geometry) return;
+          mesh.geometry.computeBoundingBox();
+          const gb = mesh.geometry.boundingBox;
+          if (!gb) return;
+          const gSize = gb.getSize(new THREE.Vector3());
+          const gCenter = gb.getCenter(new THREE.Vector3());
+          const minY = gb.min.y;
+          const height = Math.max(0.01, gSize.y);
+          const kickOnZ = gSize.z >= gSize.x * 0.7 ? 1.0 : 0.0;
+
+          const patchMat = (mat: THREE.Material) => {
+            const cloned = mat.clone();
+            cloned.onBeforeCompile = (shader) => {
+              shader.uniforms.uRunPhase = runUniforms.uRunPhase;
+              shader.uniforms.uRunAmp = runUniforms.uRunAmp;
+              shader.uniforms.uJumpAmt = runUniforms.uJumpAmt;
+              shader.uniforms.uSlideAmt = runUniforms.uSlideAmt;
+              shader.uniforms.uMinY = { value: minY };
+              shader.uniforms.uHeight = { value: height };
+              shader.uniforms.uCenterX = { value: gCenter.x };
+              shader.uniforms.uCenterZ = { value: gCenter.z };
+              shader.uniforms.uKickOnZ = { value: kickOnZ };
+
+              shader.vertexShader =
+                `
+                uniform float uRunPhase;
+                uniform float uRunAmp;
+                uniform float uJumpAmt;
+                uniform float uSlideAmt;
+                uniform float uMinY;
+                uniform float uHeight;
+                uniform float uCenterX;
+                uniform float uCenterZ;
+                uniform float uKickOnZ;
+                ` + shader.vertexShader;
+
+              shader.vertexShader = shader.vertexShader.replace(
+                "#include <begin_vertex>",
+                `#include <begin_vertex>
+                float _ny = clamp((transformed.y - uMinY) / max(0.001, uHeight), 0.0, 1.0);
+                float _legMask = smoothstep(0.48, 0.08, _ny);
+                float _upperMask = smoothstep(0.42, 0.92, _ny);
+                float _sideCoord = mix(transformed.z - uCenterZ, transformed.x - uCenterX, uKickOnZ);
+                float _side = _sideCoord >= 0.0 ? 1.0 : -1.0;
+                float _legPhase = uRunPhase + (_side > 0.0 ? 0.0 : 3.1415926);
+                float _kick = sin(_legPhase) * 0.25 * uHeight * _legMask * uRunAmp;
+                float _lift = max(0.0, cos(_legPhase)) * 0.14 * uHeight * _legMask * uRunAmp;
+                float _twist = sin(uRunPhase) * 0.065 * uHeight * _upperMask * uRunAmp;
+                float _lean = (0.11 * uHeight * _upperMask * uRunAmp) - (0.24 * uHeight * _upperMask * uSlideAmt);
+                transformed.y += _lift + (0.12 * uHeight * _legMask * uJumpAmt);
+                if (uKickOnZ > 0.5) {
+                  transformed.z += _kick + _lean;
+                  transformed.x += _twist;
+                } else {
+                  transformed.x += _kick + _lean;
+                  transformed.z += _twist;
+                }
+                `,
+              );
+            };
+            cloned.customProgramCacheKey = () => `cyberdash_run_${minY.toFixed(2)}_${kickOnZ}`;
+            return cloned;
+          };
+
+          if (Array.isArray(mesh.material)) {
+            mesh.material = mesh.material.map(patchMat);
+          } else if (mesh.material) {
+            mesh.material = patchMat(mesh.material);
+          }
+        });
+
         glbHolder.add(m);
         petSprite.visible = false;
 
@@ -353,11 +425,16 @@ export function CyberDashGame({
       }
     }
 
-    // 7. Player Physics State (Lane, Jump, Slide)
+    // 7. Player Physics State (Lane, Jump, Slide, Kinetic Run Cycle)
     let targetLane = 1;
     let playerY = 0;
     let vy = 0;
     let slideTimer = 0;
+    let runPhase = 0;
+    let stepSparkTimer = 0;
+    let jumpFlip = 0;
+    let landSquash = 0;
+    let wasInAir = false;
     let coins = 0;
     let score = 0;
     let combo = 0;
@@ -372,8 +449,10 @@ export function CyberDashGame({
     };
     const jump = () => {
       if (playerY <= 0.05) {
-        vy = 11.8;
+        vy = 12.2;
         slideTimer = 0;
+        jumpFlip = 1.0; // triggers smooth 360° mid-air front-flip!
+        spawnBurst(new THREE.Vector3(playerGroup.position.x, 0.25, playerGroup.position.z + 0.2), 0x00ff88, 6);
         playGameSound("correct", false);
       }
     };
@@ -465,30 +544,102 @@ export function CyberDashGame({
       playerGroup.position.x += dx * Math.min(1, dt * 14);
       playerGroup.rotation.z = THREE.MathUtils.clamp(-dx * 0.14, -0.35, 0.35);
 
-      // Jump physics
-      if (playerY > 0 || vy !== 0) {
+      // Jump physics + landing squash-and-stretch!
+      const inAirNow = playerY > 0.04 || vy !== 0;
+      if (inAirNow) {
         playerY += vy * dt;
         vy -= 30 * dt;
         if (playerY <= 0) {
           playerY = 0;
           vy = 0;
+          if (wasInAir) {
+            landSquash = 1.0;
+            spawnBurst(new THREE.Vector3(playerGroup.position.x, 0.18, playerGroup.position.z), 0x00ff88, 5);
+          }
         }
       }
+      wasInAir = playerY > 0.04;
       playerGroup.position.y = playerY;
 
-      // Slide squash + live 3D accessories animation (jetpack flares when jumping, cape billows!)
-      if (slideTimer > 0) {
-        slideTimer = Math.max(0, slideTimer - dt);
+      // Ground shadow stays on track and shrinks as pet jumps higher
+      const shadowScale = Math.max(0.35, 1 - playerY * 0.2);
+      groundShadow.position.y = 0.05 - playerY;
+      groundShadow.scale.setScalar(shadowScale);
+
+      // Advance high-energy running stride cadence synced with highway speed!
+      const runFreq = 13.5 + speedMult * 5.2;
+      runPhase += dt * runFreq;
+      if (jumpFlip > 0) jumpFlip = Math.max(0, jumpFlip - dt * 1.45);
+      if (landSquash > 0) landSquash = Math.max(0, landSquash - dt * 5.5);
+
+      const isJumping = playerY > 0.05;
+      const isSliding = slideTimer > 0;
+      if (isSliding) slideTimer = Math.max(0, slideTimer - dt);
+
+      // Update GPU Vertex-Shader Running Stride Uniforms
+      runUniforms.uRunPhase.value = runPhase;
+      runUniforms.uRunAmp.value = isJumping || isSliding ? 0.0 : 1.0;
+      runUniforms.uJumpAmt.value = isJumping ? Math.min(1, playerY / 1.5) : 0.0;
+      runUniforms.uSlideAmt.value = isSliding ? 1.0 : 0.0;
+
+      // Full-Body 3D Runner Kinetics (gallop bounce, stride roll, lane whip turn, 360° front-flip, slide crouch!)
+      const turnYaw = THREE.MathUtils.clamp(-dx * 0.24, -0.48, 0.48);
+      if (isSliding) {
         petSprite.scale.set(2.05, 0.9, 1);
-        petSprite.position.y = 0.72;
-        glbHolder.scale.set(1.08, 0.55, 1.08);
+        petSprite.position.y = 0.65;
+        glbHolder.position.y = 0.04;
+        glbHolder.scale.set(1.12, 0.54, 1.18);
+        glbHolder.rotation.set(0.45, Math.PI + turnYaw, 0);
+        // Neon power-slide sparks
+        stepSparkTimer += dt;
+        if (stepSparkTimer >= 0.06) {
+          stepSparkTimer = 0;
+          spawnBurst(new THREE.Vector3(playerGroup.position.x, 0.16, playerGroup.position.z + 0.55), 0x38bdf8, 2);
+        }
+      } else if (isJumping) {
+        const flipAngle = (1 - jumpFlip) * Math.PI * 2;
+        petSprite.scale.set(1.85, 1.72, 1);
+        petSprite.position.y = 1.25;
+        glbHolder.position.y = 0.25;
+        glbHolder.scale.set(0.92, 1.14, 0.94);
+        glbHolder.rotation.set(-flipAngle, Math.PI + turnYaw, 0);
       } else {
-        petSprite.scale.set(1.9, 1.6, 1);
-        petSprite.position.y = 1.28 + Math.sin(elapsed * 8) * 0.06;
-        glbHolder.scale.set(1, 1, 1);
+        // Active Sprinting Gait!
+        const gallopHop = Math.abs(Math.sin(runPhase)) * 0.22;
+        const strideRoll = Math.sin(runPhase) * 0.14;
+        const hipYaw = Math.cos(runPhase) * 0.14;
+        const sq = landSquash;
+
+        petSprite.scale.set(1.9 + sq * 0.22, 1.6 - sq * 0.25, 1);
+        petSprite.position.y = 1.15 + gallopHop;
+
+        glbHolder.position.y = 0.06 + gallopHop;
+        glbHolder.scale.set(
+          1 + sq * 0.2 + Math.cos(runPhase * 2) * 0.035,
+          1 - sq * 0.22 - Math.cos(runPhase * 2) * 0.04,
+          1 + sq * 0.18,
+        );
+        glbHolder.rotation.set(
+          -0.18 - speedMult * 0.04, // lean forward into sprint!
+          Math.PI + hipYaw + turnYaw,
+          strideRoll,
+        );
+
+        // Alternating left/right neon footstep sparks!
+        stepSparkTimer += dt;
+        if (stepSparkTimer >= 0.11 / Math.max(1, speedMult * 0.75)) {
+          stepSparkTimer = 0;
+          const footSide = Math.sin(runPhase) >= 0 ? 0.34 : -0.34;
+          spawnBurst(
+            new THREE.Vector3(playerGroup.position.x + footSide, 0.12, playerGroup.position.z + 0.45),
+            0x00ff88,
+            1,
+          );
+        }
       }
+
       if (accHandle) {
-        accHandle.update(elapsed, playerY > 0.25);
+        accHandle.update(elapsed, isJumping || isSliding || speedMult > 1.35);
       }
 
       shieldSphere.visible = shield;
