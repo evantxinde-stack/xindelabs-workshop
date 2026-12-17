@@ -13,9 +13,11 @@ import {
 
 export function SharePetModal({
   profile,
+  headlineTag,
   onClose,
 }: {
   profile: PetProfile;
+  headlineTag?: string;
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -27,7 +29,9 @@ export function SharePetModal({
   const sp = getSpeciesDef(profile.species);
   const refCode = profile.referralCode || "XINDE";
   const shareUrl = `https://xindelabs.web.id/play?ref=${encodeURIComponent(refCode)}`;
-  const shareText = `Aku baru adopsi Cyber ${sp.name} "${profile.petName}" (Lv.${lv.level} · ${stage.title}) di XindeLabs Cyber Pets! Main mini-game bareng & tukar koin jadi modul AI gratis. Pakai link-ku biar dapat bonus +${REFERRAL_REWARD_INVITEE} XCoin awal: ${shareUrl}`;
+  const shareText = headlineTag
+    ? `${headlineTag} Cyber ${sp.name} "${profile.petName}" (Lv.${lv.level} · ${stage.title}) di XindeLabs Cyber Pets! Ikutan main & tukar XCoin jadi modul AI gratis — pakai link-ku dapat bonus +${REFERRAL_REWARD_INVITEE} XCoin: ${shareUrl}`
+    : `Aku baru adopsi Cyber ${sp.name} "${profile.petName}" (Lv.${lv.level} · ${stage.title}) di XindeLabs Cyber Pets! Main mini-game bareng & tukar koin jadi modul AI gratis. Pakai link-ku biar dapat bonus +${REFERRAL_REWARD_INVITEE} XCoin awal: ${shareUrl}`;
 
   async function copyReferralLink() {
     try {
@@ -72,11 +76,11 @@ export function SharePetModal({
       ctx.stroke();
     }
 
-    // Header Brand
-    ctx.fillStyle = "#00FF88";
-    ctx.font = "bold 36px monospace";
+    // Header Brand (Highlights Evolution / Gacha Pull if provided!)
+    ctx.fillStyle = headlineTag ? "#FACC15" : "#00FF88";
+    ctx.font = "bold 34px monospace";
     ctx.textAlign = "center";
-    ctx.fillText("XINDELABS // CYBER PETS", 540, 170);
+    ctx.fillText(headlineTag || "XINDELABS // CYBER PETS", 540, 170);
 
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "900 72px sans-serif";

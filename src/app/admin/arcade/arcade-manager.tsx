@@ -170,6 +170,36 @@ export default function ArcadeManager() {
             </label>
           </div>
 
+          {/* 50 First-Pick Limit -> Blind Box Gacha Control */}
+          <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-amber-200">
+                  🎰 Batas Slot Pilih Bebas (Sebelum Blind Box Gacha)
+                </p>
+                <p className="text-[11px] text-white/60">
+                  User ke-1 s/d batas ini bebas pilih 12 Pet. Setelah penuh (atau isi 0 untuk langsung tes Gacha), otomatis Mode Blind Box Gacha!
+                </p>
+              </div>
+              <input
+                type="number"
+                min={0}
+                max={10000}
+                value={config.firstPickLimit ?? 50}
+                onChange={(e) =>
+                  setConfig((p) => ({ ...p, firstPickLimit: Math.max(0, Number(e.target.value) || 0) }))
+                }
+                className="w-24 rounded-lg border border-amber-400/40 bg-black/45 px-3 py-1.5 font-mono text-xs font-black text-amber-300"
+              />
+            </div>
+            <p className="mt-2 font-mono text-[10px] text-[#00FF88]">
+              Status live: {stats.totalPets} / {config.firstPickLimit ?? 50} terisi —{" "}
+              {stats.totalPets >= (config.firstPickLimit ?? 50)
+                ? "🎰 MODE BLIND BOX GACHA AKTIF"
+                : `🔥 MODE PILIH BEBAS (Sisa ${(config.firstPickLimit ?? 50) - stats.totalPets} slot)`}
+            </p>
+          </div>
+
           <div className="space-y-2.5">
             {MINI_GAME_REGISTRY.map((g) => (
               <label

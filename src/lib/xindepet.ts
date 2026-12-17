@@ -14,6 +14,8 @@ export type PetSpecies =
 
 export type MiniGameId = "arena_io" | "cyber_dash";
 
+export type PetRarity = "RARE" | "EPIC" | "LEGENDARY";
+
 export type PetSpeciesDef = {
   id: PetSpecies;
   number: string;
@@ -21,6 +23,8 @@ export type PetSpeciesDef = {
   englishName: string;
   tagline: string;
   passiveLabel: string;
+  rarity: PetRarity;
+  gachaWeight: number;
   coinBonusPct?: number;
   xpBonusPct?: number;
   hungerDecayFactor?: number;
@@ -35,6 +39,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Rat",
     tagline: "Cerdik, gesit & cepat naik level",
     passiveLabel: "+15% XP tiap aktivitas",
+    rarity: "RARE",
+    gachaWeight: 12,
     xpBonusPct: 15,
     emoji: "🐭",
   },
@@ -45,6 +51,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Ox",
     tagline: "Tangguh & paling tahan lapar",
     passiveLabel: "Lapar 25% lebih lambat",
+    rarity: "RARE",
+    gachaWeight: 12,
     hungerDecayFactor: 0.75,
     emoji: "🐂",
   },
@@ -55,6 +63,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Tiger",
     tagline: "Predator cyber penghancur wave",
     passiveLabel: "+10% Koin di semua game",
+    rarity: "LEGENDARY",
+    gachaWeight: 6,
     coinBonusPct: 10,
     emoji: "🐯",
   },
@@ -65,6 +75,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Rabbit",
     tagline: "Sprinter jetpack super lincah",
     passiveLabel: "+10% Koin & +5% XP",
+    rarity: "EPIC",
+    gachaWeight: 6,
     coinBonusPct: 10,
     xpBonusPct: 5,
     emoji: "🐰",
@@ -76,6 +88,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Dragon",
     tagline: "Penguasa AI Agent berdaya tinggi",
     passiveLabel: "+12% Koin di semua game",
+    rarity: "LEGENDARY",
+    gachaWeight: 6,
     coinBonusPct: 12,
     emoji: "🐉",
   },
@@ -86,6 +100,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Snake",
     tagline: "Strategis, tajam & penuh taktik",
     passiveLabel: "+12% XP tiap aktivitas",
+    rarity: "EPIC",
+    gachaWeight: 6,
     xpBonusPct: 12,
     emoji: "🐍",
   },
@@ -96,6 +112,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Horse",
     tagline: "Stamina tinggi siap sprint harian",
     passiveLabel: "Lapar 15% lebih lambat",
+    rarity: "EPIC",
+    gachaWeight: 6,
     hungerDecayFactor: 0.85,
     emoji: "🐴",
   },
@@ -104,8 +122,10 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     number: "08",
     name: "Goat",
     englishName: "Goat",
-    tagline: "Kreatif, kalem & konsisten",
+    tagline: "Kreatif, kalem & konsisten · Tahun Kambing",
     passiveLabel: "+10% XP & tahan lapar",
+    rarity: "EPIC",
+    gachaWeight: 6,
     xpBonusPct: 10,
     hungerDecayFactor: 0.9,
     emoji: "🐐",
@@ -117,6 +137,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Monkey",
     tagline: "Hacker AI jenius serba bisa",
     passiveLabel: "+15% XP tiap aktivitas",
+    rarity: "EPIC",
+    gachaWeight: 6,
     xpBonusPct: 15,
     emoji: "🐵",
   },
@@ -127,6 +149,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Rooster",
     tagline: "Bangun pagi, disiplin & produktif",
     passiveLabel: "+10% Koin di semua game",
+    rarity: "RARE",
+    gachaWeight: 12,
     coinBonusPct: 10,
     emoji: "🐓",
   },
@@ -137,6 +161,8 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Dog",
     tagline: "Pendamping AI paling setia",
     passiveLabel: "Lapar 20% lebih lambat",
+    rarity: "RARE",
+    gachaWeight: 11,
     hungerDecayFactor: 0.8,
     emoji: "🐶",
   },
@@ -147,10 +173,26 @@ export const PET_SPECIES: PetSpeciesDef[] = [
     englishName: "Pig",
     tagline: "Magnet hoki & bonus XCoin",
     passiveLabel: "+15% Koin di semua game",
+    rarity: "RARE",
+    gachaWeight: 11,
     coinBonusPct: 15,
     emoji: "🐷",
   },
 ];
+
+export function rollGachaSpecies(rng: () => number = Math.random): PetSpeciesDef {
+  const totalWeight = PET_SPECIES.reduce((acc, sp) => acc + sp.gachaWeight, 0);
+  let r = rng() * totalWeight;
+  for (const sp of PET_SPECIES) {
+    r -= sp.gachaWeight;
+    if (r <= 0) return sp;
+  }
+  return PET_SPECIES[0];
+}
+
+export function isFreePickAvailable(totalPets: number, firstPickLimit: number): boolean {
+  return Math.max(0, Math.floor(totalPets)) < Math.max(0, Math.floor(firstPickLimit));
+}
 
 export function getSpeciesDef(species: PetSpecies): PetSpeciesDef {
   return PET_SPECIES.find((s) => s.id === species) ?? PET_SPECIES[4]; // fallback Naga
@@ -380,6 +422,7 @@ export const MINI_GAME_REGISTRY: MiniGameRegistryItem[] = [
 
 export type ArcadeConfig = {
   enabled: boolean;
+  firstPickLimit: number;
   headline: string;
   subheadline: string;
   games: Record<MiniGameId, { enabled: boolean }>;
@@ -394,6 +437,7 @@ export type ArcadeConfig = {
 
 export const DEFAULT_ARCADE_CONFIG: ArcadeConfig = {
   enabled: true,
+  firstPickLimit: 50,
   headline: "Pilih Cyber Pet-mu, Evolusikan & Tukar Koin Jadi Modul AI Gratis!",
   subheadline:
     "Rawat Cyber Pet pribadimu (jangan sampai kelaparan!), kumpulkan XCoin & XP dari mini-game seru, berevolusi hingga Final Apex, dan buka modul AI XindeLabs.",
@@ -516,8 +560,15 @@ export function normalizeArcadeConfig(raw: unknown): ArcadeConfig {
   const mult = Number(eventRaw.coinMultiplier);
   const safeMult = Number.isFinite(mult) && mult >= 1 && mult <= 5 ? mult : 2;
 
+  const rawLimit = Number(obj.firstPickLimit);
+  const firstPickLimit =
+    Number.isFinite(rawLimit) && rawLimit >= 0 && rawLimit <= 10000
+      ? Math.floor(rawLimit)
+      : DEFAULT_ARCADE_CONFIG.firstPickLimit;
+
   return {
     enabled: obj.enabled !== false,
+    firstPickLimit,
     headline: String(obj.headline || DEFAULT_ARCADE_CONFIG.headline).trim(),
     subheadline: String(obj.subheadline || DEFAULT_ARCADE_CONFIG.subheadline).trim(),
     games: {

@@ -7,6 +7,7 @@ import {
   computePetStage,
   generateReferralCode,
   getSpeciesDef,
+  isFreePickAvailable,
   MINI_GAME_REGISTRY,
   normalizeArcadeConfig,
   normalizePetProfile,
@@ -16,6 +17,7 @@ import {
   rebornPetProfile,
   REFERRAL_REWARD_INVITEE,
   REFERRAL_REWARD_INVITER,
+  rollGachaSpecies,
   sanitizeSpecies,
   type MiniGameId,
   type PetProfile,
@@ -71,6 +73,17 @@ function buildLeaderboard(profiles: PetProfilesMap) {
     .slice(0, 10);
 }
 
+function buildGachaStatus(profiles: PetProfilesMap, firstPickLimit: number) {
+  const totalPets = Object.keys(profiles).length;
+  const freePick = isFreePickAvailable(totalPets, firstPickLimit);
+  return {
+    totalPets,
+    firstPickLimit,
+    remainingFreePick: Math.max(0, firstPickLimit - totalPets),
+    gachaMode: !freePick,
+  };
+}
+
 export async function GET(req: NextRequest) {
   const { config, profiles } = await loadState();
   const rawEmail = String(req.nextUrl.searchParams.get("email") || "")
@@ -85,6 +98,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     config,
     profile,
+    gachaStatus: buildGachaStatus(profiles, config.firstPickLimit),
     leaderboard: buildLeaderboard(profiles),
   });
 }
@@ -122,9 +136,12 @@ export async function POST(req: NextRequest) {
 
     const ownerName = String(body?.name || "").trim().slice(0, 80);
     const whatsapp = String(body?.whatsapp || "").trim().slice(0, 32);
-    const species = sanitizeSpecies(body?.species);
+    const gachaStatusBefore = buildGachaStatus(profiles, config.firstPickLimit);
+    const useGacha = gachaStatusBefore.gachaMode || Boolean(body?.forceGacha);
+    const rolledDef = useGacha ? rollGachaSpecies() : null;
+    const species = rolledDef ? rolledDef.id : sanitizeSpecies(body?.species);
     const speciesDef = getSpeciesDef(species);
-    const petName = String(body?.petName || "").trim().slice(0, 32) || `${speciesDef.name} Cyber`;
+    const petName = String(body?.petName || "").trim().slice(0, 32) || `Cyber ${speciesDef.name}`;
 
     if (!ownerName) {
       return NextResponse.json({ error: "Nama wajib diisi untuk mengadopsi Pet." }, { status: 400 });
@@ -206,6 +223,10 @@ export async function POST(req: NextRequest) {
       profile: newProfile,
       returning: false,
       referralBonus: referrerEmail ? REFERRAL_REWARD_INVITEE : 0,
+      gachaResult: useGacha
+        ? { species: speciesDef.id, name: speciesDef.name, rarity: speciesDef.rarity }
+        : null,
+      gachaStatus: buildGachaStatus(nextProfiles, config.firstPickLimit),
       leaderboard: buildLeaderboard(nextProfiles),
     });
   }
@@ -217,10 +238,27 @@ export async function POST(req: NextRequest) {
   const current = applyPetDecay(rawProfile);
   const nowIso = new Date().toISOString();
 
-  // 2. REBORN AFTER DEATH (Reset Lv.1, drop 1 accessory, keep unlockedModules)
+  // 1B. RENAME PET (used right after Blind Box Gacha reveal!)
+  if (action === "rename") {
+    const newName = String(body?.petName || "").trim().slice(0, 32);
+    if (!newName) {
+      return NextResponse.json({ error: "Nama Pet tidak boleh kosong." }, { status: 400 });
+    }
+    const updated: PetProfile = { ...current, petName: newName, updatedAt: nowIso };
+    const nextProfiles = { ...profiles, [email]: updated };
+    await saveProfiles(nextProfiles);
+    return NextResponse.json({ profile: updated, leaderboard: buildLeaderboard(nextProfiles) });
+  }
+
+  // 2. REBORN AFTER DEATH (Reset Lv.1, drop 1 accessory, keep unlockedModules; uses Gacha after 50 users!)
   if (action === "reborn") {
-    const newSpecies = sanitizeSpecies(body?.species || current.species);
-    const newPetName = String(body?.petName || "").trim();
+    const gachaStatus = buildGachaStatus(profiles, config.firstPickLimit);
+    const useGacha = gachaStatus.gachaMode || Boolean(body?.forceGacha);
+    const rolledDef = useGacha ? rollGachaSpecies() : null;
+    const newSpecies = rolledDef ? rolledDef.id : sanitizeSpecies(body?.species || current.species);
+    const newSpeciesDef = getSpeciesDef(newSpecies);
+    const newPetName =
+      String(body?.petName || "").trim() || `Cyber ${newSpeciesDef.name}`;
     const { profile: reborn, lostAccessoryId } = rebornPetProfile(current, newSpecies, newPetName);
     const lostAccessory = lostAccessoryId
       ? PET_ACCESSORY_CATALOG.find((a) => a.id === lostAccessoryId)
@@ -232,6 +270,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       profile: reborn,
       lostAccessory: lostAccessory ? { id: lostAccessory.id, name: lostAccessory.name, icon: lostAccessory.icon } : null,
+      gachaResult: useGacha
+        ? { species: newSpeciesDef.id, name: newSpeciesDef.name, rarity: newSpeciesDef.rarity }
+        : null,
       leaderboard: buildLeaderboard(nextProfiles),
     });
   }

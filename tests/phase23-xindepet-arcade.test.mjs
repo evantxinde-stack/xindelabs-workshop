@@ -11,10 +11,12 @@ import {
   PET_SPECIES,
   applyPetDecay,
   computePetStage,
+  isFreePickAvailable,
   normalizeArcadeConfig,
   petLevelFromXp,
   petSpriteUrl,
   rebornPetProfile,
+  rollGachaSpecies,
   sanitizeSpecies,
 } from "../src/lib/xindepet.ts";
 
@@ -113,6 +115,16 @@ test("Phase 23: Survival decay reduces hunger, loses XP when starving, and dies 
 test("Phase 23: normalizeArcadeConfig sanitizes toggles, event multiplier, and modules", () => {
   const def = normalizeArcadeConfig(null);
   assert.equal(def.enabled, true);
+  assert.equal(def.firstPickLimit, 50);
+  assert.equal(isFreePickAvailable(49, 50), true);
+  assert.equal(isFreePickAvailable(50, 50), false);
+  assert.equal(PET_SPECIES.find((p) => p.id === "kambing")?.rarity, "EPIC");
+  assert.equal(PET_SPECIES.find((p) => p.id === "naga")?.rarity, "LEGENDARY");
+  assert.equal(PET_SPECIES.find((p) => p.id === "macan")?.rarity, "LEGENDARY");
+  for (let i = 0; i < 20; i++) {
+    const rolled = rollGachaSpecies();
+    assert.ok(PET_SPECIES.some((p) => p.id === rolled.id));
+  }
   assert.equal(def.games.arena_io.enabled, true);
   assert.equal(def.games.cyber_dash.enabled, true);
   assert.equal(def.modules.length, DEFAULT_ARCADE_CONFIG.modules.length);
@@ -141,6 +153,8 @@ test("Phase 23: XindePet routes, reborn action, lead dedupe, and Admin Arcade ex
   assert.match(playClient, /WebtoonIntro/);
   assert.match(playClient, /playPetVoice/);
   assert.match(playClient, /LiveMeshPetAvatar/);
+  assert.match(playClient, /GachaBlindBox/);
+  assert.match(playClient, /Share Evolusi/);
   assert.match(playClient, /SharePetModal/);
   assert.match(playClient, /PetTutorialOverlay/);
   assert.match(playClient, /XCoin/);

@@ -14,6 +14,7 @@ import {
   type ArcadeModuleReward,
   type MiniGameId,
   type PetProfile,
+  type PetRarity,
   type PetSpecies,
 } from "@/lib/xindepet";
 import { PetAvatar } from "@/components/arcade/PetAvatar";
@@ -21,6 +22,7 @@ import { LiveMeshPetAvatar } from "@/components/arcade/LiveMeshPetAvatar";
 import { WebtoonIntro } from "@/components/arcade/WebtoonIntro";
 import { SharePetModal } from "@/components/arcade/SharePetModal";
 import { PetTutorialOverlay } from "@/components/arcade/PetTutorialOverlay";
+import { GachaBlindBox } from "@/components/arcade/GachaBlindBox";
 import { AiArenaGame } from "@/components/arcade/AiArenaGame";
 import { CyberDashGame } from "@/components/arcade/CyberDashGame";
 import { playGameSound } from "@/components/CelebrationOverlay";
@@ -56,6 +58,17 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
   const [refCode, setRefCode] = useState("");
   const [showTutorial, setShowTutorial] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [shareHeadline, setShareHeadline] = useState<string | undefined>(undefined);
+  const [gachaStatus, setGachaStatus] = useState({
+    totalPets: 0,
+    firstPickLimit: initialConfig.firstPickLimit ?? 50,
+    remainingFreePick: initialConfig.firstPickLimit ?? 50,
+    gachaMode: (initialConfig.firstPickLimit ?? 50) <= 0,
+  });
+  const [pendingGacha, setPendingGacha] = useState<{
+    profile: PetProfile;
+    rarity: PetRarity;
+  } | null>(null);
 
   // Adoption / Reborn form
   const [returningMode, setReturningMode] = useState(false);
@@ -109,6 +122,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
       .then((r) => r.json())
       .then((json) => {
         if (json.config) setConfig(json.config);
+        if (json.gachaStatus) setGachaStatus(json.gachaStatus);
         if (json.profile) {
           setProfile(json.profile);
           if (!tutorialDone) setShowTutorial(true);
@@ -188,9 +202,18 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         return;
       }
       setProfile(json.profile);
+      if (json.gachaStatus) setGachaStatus(json.gachaStatus);
       if (Array.isArray(json.leaderboard)) setLeaderboard(json.leaderboard);
       try {
         localStorage.setItem(STORAGE_EMAIL_KEY, cleanEmail);
+      } catch {}
+
+      if (json.gachaResult && !json.returning) {
+        setPendingGacha({ profile: json.profile, rarity: json.gachaResult.rarity });
+        return;
+      }
+
+      try {
         if (localStorage.getItem(STORAGE_TUTORIAL_KEY) !== "1") {
           setShowTutorial(true);
         }
@@ -233,6 +256,10 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
       }
       setProfile(json.profile);
       if (Array.isArray(json.leaderboard)) setLeaderboard(json.leaderboard);
+      if (json.gachaResult) {
+        setPendingGacha({ profile: json.profile, rarity: json.gachaResult.rarity });
+        return;
+      }
       playGameSound("xp", false);
       showToast(
         json.lostAccessory
@@ -324,6 +351,28 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
       playGameSound("xp", false);
       showToast(json.message || successFallback);
     }
+  }
+
+  async function handleGachaRename(finalName: string) {
+    if (!pendingGacha) return;
+    const res = await fetch("/api/arcade/pet", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "rename",
+        email: pendingGacha.profile.email,
+        petName: finalName,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.profile) {
+      setProfile(json.profile);
+      if (Array.isArray(json.leaderboard)) setLeaderboard(json.leaderboard);
+    }
+    setPendingGacha(null);
+    try {
+      if (localStorage.getItem(STORAGE_TUTORIAL_KEY) !== "1") setShowTutorial(true);
+    } catch {}
   }
 
   function logoutPet() {
@@ -435,13 +484,35 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         </div>
       ) : null}
 
+      {/* Cyber Blind Box Gacha Reveal Modal */}
+      {pendingGacha ? (
+        <GachaBlindBox
+          profile={pendingGacha.profile}
+          rarity={pendingGacha.rarity}
+          muted={soundMuted}
+          onRenameAndEnter={handleGachaRename}
+          onShareResult={(tag) => {
+            setPendingGacha(null);
+            setShareHeadline(tag);
+            setShareOpen(true);
+          }}
+        />
+      ) : null}
+
       {/* Share Pet & Referral Modal */}
       {shareOpen && profile ? (
-        <SharePetModal profile={profile} onClose={() => setShareOpen(false)} />
+        <SharePetModal
+          profile={profile}
+          headlineTag={shareHeadline}
+          onClose={() => {
+            setShareOpen(false);
+            setShareHeadline(undefined);
+          }}
+        />
       ) : null}
 
       {/* 1-Time Interactive Guided Tutorial */}
-      {showTutorial && profile && !profile.isDead && !activeGame ? (
+      {showTutorial && profile && !profile.isDead && !activeGame && !pendingGacha ? (
         <PetTutorialOverlay onFinish={finishTutorial} />
       ) : null}
 
@@ -468,13 +539,30 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             <p className="rounded-xl border border-[#00FF88]/30 bg-[#00FF88]/10 px-3 py-2 text-xs text-[#A7F3D0]">
               🎁 Bonus permanen aktif: <strong>+{evolutionModal.coinBonusPct}% XCoin</strong> di semua mini-game!
             </p>
-            <button
-              type="button"
-              onClick={() => setEvolutionModal(null)}
-              className="mt-5 w-full rounded-xl bg-[#00FF88] py-3 text-sm font-black text-[#050A07] hover:bg-[#5cffb3]"
-            >
-              Keren! Lanjutkan →
-            </button>
+            <div className="mt-5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const tag =
+                    evolutionModal.stage >= 3
+                      ? `🏆 FINAL APEX UNLOCKED: ${evolutionModal.petName.toUpperCase()}!`
+                      : `⚡ EVOLUSI ${evolutionModal.stage}: ${evolutionModal.petName.toUpperCase()}!`;
+                  setEvolutionModal(null);
+                  setShareHeadline(tag);
+                  setShareOpen(true);
+                }}
+                className="w-full rounded-xl bg-amber-400 py-3 text-sm font-black text-[#050A07] shadow-[0_0_25px_rgba(250,204,21,0.35)] hover:bg-amber-300"
+              >
+                📤 Share Evolusi ke IG Story / TikTok (+50 XCoin)
+              </button>
+              <button
+                type="button"
+                onClick={() => setEvolutionModal(null)}
+                className="w-full rounded-xl bg-[#00FF88] py-2.5 text-xs font-black text-[#050A07] hover:bg-[#5cffb3]"
+              >
+                Lanjutkan Main →
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -542,8 +630,48 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             </div>
 
             <div className="grid items-start gap-6 lg:grid-cols-[1.25fr_0.75fr]">
-              {/* Cyber Pet Selector Grid */}
+              {/* Left side: First-50 Free Pick Grid OR Blind Box Gacha Showcase */}
+              {gachaStatus.gachaMode ? (
+                <div className="space-y-4">
+                  <div className="rounded-3xl border-2 border-[#00FF88]/45 bg-[#07150F] p-6 text-center shadow-[0_0_50px_-15px_rgba(0,255,136,0.35)]">
+                    <span className="inline-block rounded-full border border-amber-400/45 bg-amber-500/15 px-3 py-1 font-mono text-[10px] font-black text-amber-300">
+                      🎰 BLIND BOX GACHA MODE AKTIF ({gachaStatus.firstPickLimit} SLOT PILIH BEBAS PENUH!)
+                    </span>
+                    <div className="mx-auto my-6 flex h-36 w-36 animate-bounce items-center justify-center rounded-full border-4 border-[#00FF88] bg-[radial-gradient(circle_at_35%_30%,#10B981,#064E3B_55%,#040D09_100%)] shadow-[0_0_45px_rgba(0,255,136,0.5)]">
+                      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#00FF88] font-mono text-4xl font-black text-[#050A07]">
+                        ?
+                      </span>
+                    </div>
+                    <h2 className="text-xl font-black text-white">Buka Cyber Blind Box Pertamamu!</h2>
+                    <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-white/70">
+                      Isi datamu di samping untuk menarik <strong>1 Cyber Capsule Misterius</strong> secara acak dari 12 Cyber Pets — berpeluang mendapatkan <strong className="text-amber-300">LEGENDARY Dragon &amp; Tiger</strong> atau <strong className="text-purple-300">EPIC Goat (Tahun Kambing)</strong>!
+                    </p>
+                    <div className="mt-4 grid grid-cols-3 gap-2 text-center font-mono text-[10px]">
+                      <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-2.5 text-amber-200">
+                        <p className="font-black">🟡 LEGENDARY</p>
+                        <p className="mt-0.5 text-[9px]">12% · Dragon, Tiger</p>
+                      </div>
+                      <div className="rounded-xl border border-purple-400/35 bg-purple-500/10 p-2.5 text-purple-200">
+                        <p className="font-black">🟣 EPIC</p>
+                        <p className="mt-0.5 text-[9px]">30% · Goat, Rabbit, Snake, Horse, Monkey</p>
+                      </div>
+                      <div className="rounded-xl border border-[#00FF88]/30 bg-[#00FF88]/10 p-2.5 text-[#A7F3D0]">
+                        <p className="font-black">🟢 RARE</p>
+                        <p className="mt-0.5 text-[9px]">58% · Rat, Ox, Rooster, Dog, Pig</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
               <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2">
+                  <span className="font-mono text-[11px] font-bold text-amber-200">
+                    🔥 Sisa {gachaStatus.remainingFreePick}/{gachaStatus.firstPickLimit} Slot Pilih Bebas!
+                  </span>
+                  <span className="font-mono text-[10px] text-white/65">
+                    Setelah penuh → otomatis Mode Blind Box Gacha 🎰
+                  </span>
+                </div>
                 <div className="flex items-center justify-between">
                   <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#00FF88]">
                     1. Pilih Cyber Pet Kamu
@@ -565,12 +693,23 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                           setPetName(`Cyber ${sp.name}`);
                           playPetVoice(sp.id, soundMuted);
                         }}
-                        className={`rounded-2xl border p-2 text-center transition ${
+                        className={`relative rounded-2xl border p-2 text-center transition ${
                           selected
                             ? "border-[#00FF88] bg-[#0A2016] shadow-[0_0_24px_-6px_rgba(0,255,136,0.55)]"
                             : "border-[#163020] bg-[#0A140E] hover:border-white/30"
                         }`}
                       >
+                        <span
+                          className={`absolute right-1.5 top-1.5 z-10 rounded px-1 py-0.5 font-mono text-[7px] font-black ${
+                            sp.rarity === "LEGENDARY"
+                              ? "bg-amber-400 text-black"
+                              : sp.rarity === "EPIC"
+                                ? "bg-purple-500 text-white"
+                                : "bg-emerald-700/90 text-white"
+                          }`}
+                        >
+                          {sp.rarity}
+                        </span>
                         <PetAvatar species={sp.id} stage={1} size={96} compact />
                         <p className="mt-1.5 font-mono text-[11px] font-bold text-white">
                           {sp.number}. {sp.name}
@@ -603,6 +742,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                   </div>
                 </div>
               </div>
+              )}
 
               {/* Adoption Form */}
               <form
@@ -615,7 +755,11 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                       {returningMode ? "// lanjut rawat pet" : "// 2. adopsi gratis (+25 koin)"}
                     </p>
                     <h2 className="mt-1 text-xl font-bold text-white">
-                      {returningMode ? "Masuk ke Pet Kamu" : `Adopsi Cyber ${mySpeciesDef.name}`}
+                      {returningMode
+                        ? "Masuk ke Pet Kamu"
+                        : gachaStatus.gachaMode
+                          ? "🎰 Tarik Blind Box Gacha"
+                          : `Adopsi Cyber ${mySpeciesDef.name}`}
                     </h2>
                   </div>
                   <button
@@ -636,35 +780,35 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                       🎁 Kode undangan <strong>{refCode}</strong> aktif! Kamu dapat bonus ekstra <strong>+15 XCoin</strong>!
                     </div>
                   ) : null}
+                  {!returningMode && !gachaStatus.gachaMode ? (
+                    <div>
+                      <label className="mb-1 block font-mono text-[11px] text-white/60">
+                        Nama AI Pet Kamu
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={petName}
+                        onChange={(e) => setPetName(e.target.value)}
+                        placeholder={`Contoh: Cyber ${mySpeciesDef.name}`}
+                        className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
+                      />
+                    </div>
+                  ) : null}
                   {!returningMode ? (
-                    <>
-                      <div>
-                        <label className="mb-1 block font-mono text-[11px] text-white/60">
-                          Nama AI Pet Kamu
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={petName}
-                          onChange={(e) => setPetName(e.target.value)}
-                          placeholder={`Contoh: ${mySpeciesDef.name} Cyber`}
-                          className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block font-mono text-[11px] text-white/60">
-                          Nama Kamu
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={ownerName}
-                          onChange={(e) => setOwnerName(e.target.value)}
-                          placeholder="Nama panggilan / lengkap"
-                          className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
-                        />
-                      </div>
-                    </>
+                    <div>
+                      <label className="mb-1 block font-mono text-[11px] text-white/60">
+                        Nama Kamu
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={ownerName}
+                        onChange={(e) => setOwnerName(e.target.value)}
+                        placeholder="Nama panggilan / lengkap"
+                        className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
+                      />
+                    </div>
                   ) : null}
 
                   <div>
@@ -703,10 +847,12 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                     className="w-full rounded-xl bg-[#00FF88] py-3 text-sm font-black text-[#050A07] transition hover:bg-[#5cffb3] disabled:opacity-50"
                   >
                     {submitting
-                      ? "Menyiapkan Pet..."
+                      ? "Menyiapkan Kapsul..."
                       : returningMode
                         ? "Lanjutkan Main →"
-                        : `🚀 Adopsi ${mySpeciesDef.name} (+25 Koin) →`}
+                        : gachaStatus.gachaMode
+                          ? "🎰 Tarik Blind Box Capsule (+25 XCoin) →"
+                          : `🚀 Adopsi ${mySpeciesDef.name} (+25 XCoin) →`}
                   </button>
 
                   <p className="text-center font-mono text-[10px] text-white/45">
@@ -746,51 +892,68 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             >
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
-                  // pilih cyber pet baru untuk mulai ulang
+                  {gachaStatus.gachaMode
+                    ? "// blind box reborn (acak lagi!)"
+                    : "// pilih cyber pet baru untuk mulai ulang"}
                 </p>
-                <h3 className="mt-1 text-lg font-bold text-white">🔄 Reborn Cyber Pet Baru</h3>
+                <h3 className="mt-1 text-lg font-bold text-white">
+                  {gachaStatus.gachaMode
+                    ? "🎰 Reborn via Blind Box Gacha"
+                    : "🔄 Reborn Cyber Pet Baru"}
+                </h3>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
-                {PET_SPECIES.map((sp) => (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    onClick={() => {
-                      setSpecies(sp.id);
-                      setPetName(`${sp.name} Cyber`);
-                    }}
-                    className={`rounded-2xl border p-2 text-center transition ${
-                      species === sp.id
-                        ? "border-[#00FF88] bg-[#0A2016]"
-                        : "border-[#163020] bg-black/30 hover:border-white/30"
-                    }`}
-                  >
-                    <PetAvatar species={sp.id} stage={1} size={86} compact />
-                    <p className="mt-1 font-mono text-[10px] font-bold text-white">
-                      {sp.number}. {sp.name}
-                    </p>
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap gap-3">
-                <input
-                  type="text"
-                  required
-                  value={petName}
-                  onChange={(e) => setPetName(e.target.value)}
-                  placeholder="Nama Pet baru"
-                  className="flex-1 rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
-                />
+              {!gachaStatus.gachaMode ? (
+                <>
+                  <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+                    {PET_SPECIES.map((sp) => (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        onClick={() => {
+                          setSpecies(sp.id);
+                          setPetName(`Cyber ${sp.name}`);
+                        }}
+                        className={`rounded-2xl border p-2 text-center transition ${
+                          species === sp.id
+                            ? "border-[#00FF88] bg-[#0A2016]"
+                            : "border-[#163020] bg-black/30 hover:border-white/30"
+                        }`}
+                      >
+                        <PetAvatar species={sp.id} stage={1} size={86} compact />
+                        <p className="mt-1 font-mono text-[10px] font-bold text-white">
+                          {sp.number}. {sp.name}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <input
+                      type="text"
+                      required
+                      value={petName}
+                      onChange={(e) => setPetName(e.target.value)}
+                      placeholder="Nama Pet baru"
+                      className="flex-1 rounded-xl border border-white/15 bg-black/40 px-4 py-2.5 text-sm text-white focus:border-[#00FF88] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="rounded-xl bg-[#00FF88] px-6 py-2.5 text-sm font-black text-[#050A07] hover:bg-[#5cffb3] disabled:opacity-50"
+                    >
+                      {submitting ? "Melahirkan..." : "🔄 Reborn Sekarang →"}
+                    </button>
+                  </div>
+                </>
+              ) : (
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-xl bg-[#00FF88] px-6 py-2.5 text-sm font-black text-[#050A07] hover:bg-[#5cffb3] disabled:opacity-50"
+                  className="w-full rounded-xl bg-[#00FF88] py-3.5 text-sm font-black text-[#050A07] shadow-[0_0_25px_rgba(0,255,136,0.35)] hover:bg-[#5cffb3] disabled:opacity-50"
                 >
-                  {submitting ? "Melahirkan..." : "🔄 Reborn Sekarang →"}
+                  {submitting ? "Menyiapkan Kapsul..." : "🎰 Tarik Blind Box Reborn Sekarang →"}
                 </button>
-              </div>
+              )}
               {formError ? <p className="text-xs text-rose-400">{formError}</p> : null}
             </form>
           </div>
