@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playGameSound } from "@/components/CelebrationOverlay";
 
@@ -173,14 +174,37 @@ export function CyberDashGame({
     underGlow.position.y = 0.06;
     playerGroup.add(underGlow);
 
-    // Load exact original Cyber Pet artwork as a glowing 3D sprite on the hoverboard!
+    // Load exact original Cyber Pet artwork as fallback sprite, AND auto-upgrade to real 3D .glb if present!
+    const safeStg = stage >= 3 ? 3 : stage === 2 ? 2 : 1;
     const texLoader = new THREE.TextureLoader();
-    const petTex = texLoader.load(petSpriteUrl(species, stage));
+    const petTex = texLoader.load(petSpriteUrl(species, safeStg));
     petTex.colorSpace = THREE.SRGBColorSpace;
     const petSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: petTex }));
     petSprite.scale.set(1.9, 1.6, 1);
     petSprite.position.y = 1.28;
     playerGroup.add(petSprite);
+
+    const glbHolder = new THREE.Group();
+    glbHolder.position.y = 0.36;
+    playerGroup.add(glbHolder);
+    const glbPath = `/pets/${species}-s${safeStg}.glb`;
+    fetch(glbPath, { method: "HEAD" })
+      .then((res) => {
+        if (!res.ok) return;
+        new GLTFLoader().load(glbPath, (gltf) => {
+          const m = gltf.scene;
+          const box = new THREE.Box3().setFromObject(m);
+          const sz = box.getSize(new THREE.Vector3());
+          const scale = 1.6 / (Math.max(sz.x, sz.y, sz.z) || 1);
+          m.scale.setScalar(scale);
+          const center = box.getCenter(new THREE.Vector3());
+          m.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+          m.rotation.y = Math.PI; // face forward down the 3D cyber highway!
+          glbHolder.add(m);
+          petSprite.visible = false;
+        });
+      })
+      .catch(() => {});
 
     // Shield Sphere (hidden unless active)
     const shieldSphere = new THREE.Mesh(

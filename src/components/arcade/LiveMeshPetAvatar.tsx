@@ -111,15 +111,20 @@ export function LiveMeshPetAvatar({
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 1.0));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.4);
+    scene.add(new THREE.HemisphereLight(0xdfffe8, 0x0b1f16, 1.35));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
     keyLight.position.set(4, 6, 5);
     scene.add(keyLight);
-    const rimLight = new THREE.PointLight(0x00ff88, 3.0, 12);
-    rimLight.position.set(-2.5, 2.5, -2);
+    const fillLight = new THREE.DirectionalLight(0x88ffbb, 0.8);
+    fillLight.position.set(-4, 3, 4);
+    scene.add(fillLight);
+    const rimLight = new THREE.PointLight(0x00ff88, 3.2, 14);
+    rimLight.position.set(-2.5, 2.5, -2.5);
     scene.add(rimLight);
 
     // Pedestal ring
@@ -133,23 +138,25 @@ export function LiveMeshPetAvatar({
     const rootGroup = new THREE.Group();
     scene.add(rootGroup);
 
-    // 3D Accessories attached directly on the 3D pet rig!
+    // 3D Accessories — will attach to real Head bone when rigged, or rootGroup top as fallback!
+    let crownMesh: THREE.Mesh | null = null;
+    let visorMesh: THREE.Mesh | null = null;
     if (hasCrown) {
-      const crown = new THREE.Mesh(
-        new THREE.TorusGeometry(0.26, 0.055, 10, 24),
-        new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.6, metalness: 0.9 }),
+      crownMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(0.24, 0.055, 10, 24),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.65, metalness: 0.9 }),
       );
-      crown.rotation.x = Math.PI / 2;
-      crown.position.set(0, 1.72, 0);
-      rootGroup.add(crown);
+      crownMesh.rotation.x = Math.PI / 2;
+      crownMesh.position.set(0, 1.72, 0);
+      rootGroup.add(crownMesh);
     }
     if (hasVisor) {
-      const visor = new THREE.Mesh(
-        new THREE.BoxGeometry(0.54, 0.14, 0.18),
+      visorMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.52, 0.14, 0.18),
         new THREE.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: 0.9 }),
       );
-      visor.position.set(0, 1.38, 0.42);
-      rootGroup.add(visor);
+      visorMesh.position.set(0, 1.35, 0.42);
+      rootGroup.add(visorMesh);
     }
     if (hasAura) {
       const auraRing = new THREE.Mesh(
@@ -161,6 +168,7 @@ export function LiveMeshPetAvatar({
     }
 
     let mixer: THREE.AnimationMixer | null = null;
+    const riggedBones: { bone: THREE.Bone; restRot: THREE.Euler; role: "head" | "ear" | "tail" | "limb" | "body"; idx: number }[] = [];
     const loader = new GLTFLoader();
     loader.load(
       autoGlbPath,
@@ -178,6 +186,52 @@ export function LiveMeshPetAvatar({
         if (gltf.animations && gltf.animations.length > 0) {
           mixer = new THREE.AnimationMixer(model);
           mixer.clipAction(gltf.animations[0]).play();
+        } else {
+          // Discover UniRig / GLTF Skeleton Bones for Procedural Real-Time 3D Animation!
+          const allBones: { bone: THREE.Bone; worldPos: THREE.Vector3 }[] = [];
+          model.updateMatrixWorld(true);
+          model.traverse((obj) => {
+            if ((obj as THREE.Bone).isBone) {
+              const wp = new THREE.Vector3();
+              obj.getWorldPosition(wp);
+              allBones.push({ bone: obj as THREE.Bone, worldPos: wp });
+            }
+          });
+
+          if (allBones.length > 0) {
+            // Find spatial bounds of bones to classify head, ears, tail, and legs cleanly
+            let maxY = -Infinity;
+            let minY = Infinity;
+            let minZ = Infinity;
+            for (const b of allBones) {
+              if (b.worldPos.y > maxY) maxY = b.worldPos.y;
+              if (b.worldPos.y < minY) minY = b.worldPos.y;
+              if (b.worldPos.z < minZ) minZ = b.worldPos.z;
+            }
+            const spanY = Math.max(0.01, maxY - minY);
+
+            let topBone: THREE.Bone | null = null;
+            allBones.forEach((b, idx) => {
+              const ny = (b.worldPos.y - minY) / spanY;
+              const name = b.bone.name.toLowerCase();
+              let role: "head" | "ear" | "tail" | "limb" | "body" = "body";
+              if (name.includes("ear") || ny > 0.85) {
+                role = "ear";
+              } else if (name.includes("head") || name.includes("neck") || ny > 0.68) {
+                role = "head";
+                if (!topBone || b.worldPos.y > maxY - 0.15) topBone = b.bone;
+              } else if (name.includes("tail") || (b.worldPos.z < minZ + 0.25 && ny > 0.25 && ny < 0.7)) {
+                role = "tail";
+              } else if (name.includes("leg") || name.includes("foot") || name.includes("arm") || ny < 0.35) {
+                role = "limb";
+              }
+              riggedBones.push({ bone: b.bone, restRot: b.bone.rotation.clone(), role, idx });
+            });
+
+            // Reposition 3D Crown & Visor near the discovered head bone height!
+            if (crownMesh) crownMesh.position.y = Math.min(1.9, maxY + 0.14);
+            if (visorMesh) visorMesh.position.y = Math.max(0.6, maxY - 0.16);
+          }
         }
       },
       undefined,
@@ -210,11 +264,51 @@ export function LiveMeshPetAvatar({
     let lastTs = performance.now();
     function tick(ts: number) {
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      const t = ts / 1000;
       lastTs = ts;
-      if (mixer) mixer.update(dt);
-      if (!dragging && !isDead) rootGroup.rotation.y += dt * 0.45;
       const isExcited = ts < excitedUntilRef.current;
-      rootGroup.position.y = isExcited ? Math.abs(Math.sin(ts / 85)) * 0.35 : 0;
+
+      if (mixer) {
+        mixer.update(dt);
+      } else if (!isDead && riggedBones.length > 0) {
+        // Real-Time Procedural 3D Skeleton Animation (ears, head, tail, legs!)
+        const mult = isExcited ? 2.6 : 1.0;
+        const speed = isExcited ? 11.0 : 2.6;
+        for (const rb of riggedBones) {
+          const phase = rb.idx * 0.9;
+          if (rb.role === "ear") {
+            rb.bone.rotation.z = rb.restRot.z + Math.sin(t * speed * 1.4 + phase) * 0.18 * mult;
+            rb.bone.rotation.x = rb.restRot.x + Math.cos(t * speed + phase) * 0.1 * mult;
+          } else if (rb.role === "head") {
+            rb.bone.rotation.y = rb.restRot.y + Math.sin(t * (isExcited ? 9 : 1.6)) * 0.18 * (isExcited ? 1.5 : 1);
+            rb.bone.rotation.x = rb.restRot.x + Math.sin(t * speed) * 0.06 * mult;
+          } else if (rb.role === "tail") {
+            rb.bone.rotation.y = rb.restRot.y + Math.sin(t * speed * 1.8 + phase) * 0.25 * mult;
+          } else if (rb.role === "limb") {
+            rb.bone.rotation.x = rb.restRot.x + Math.sin(t * speed * 1.5 + phase) * (isExcited ? 0.32 : 0.08);
+          } else {
+            rb.bone.rotation.x = rb.restRot.x + Math.sin(t * 2.4) * 0.03;
+          }
+        }
+      }
+
+      if (!dragging && !isDead) rootGroup.rotation.y += dt * 0.45;
+      if (isDead) {
+        rootGroup.position.y = 0;
+        rootGroup.scale.set(1, 1, 1);
+      } else if (isExcited) {
+        // Joyful 3D hop + elastic squash-and-stretch + wiggle!
+        const hop = Math.abs(Math.sin(t * 13));
+        rootGroup.position.y = hop * 0.42;
+        rootGroup.scale.set(1 - hop * 0.08, 1 + hop * 0.12, 1 - hop * 0.08);
+        rootGroup.rotation.z = Math.sin(t * 22) * 0.1;
+      } else {
+        // Alive 3D breathing + subtle float
+        const breath = Math.sin(t * 2.6);
+        rootGroup.position.y = breath * 0.04;
+        rootGroup.scale.set(1 + breath * 0.02, 1 - breath * 0.018, 1 + breath * 0.02);
+        rootGroup.rotation.z = Math.sin(t * 1.4) * 0.025;
+      }
       renderer.render(scene, camera);
       animId = requestAnimationFrame(tick);
     }
