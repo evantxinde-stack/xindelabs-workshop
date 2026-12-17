@@ -5,13 +5,17 @@ import { isValidEmail } from "@/lib/validate";
 import {
   applyPetDecay,
   computePetStage,
+  generateReferralCode,
   getSpeciesDef,
   MINI_GAME_REGISTRY,
   normalizeArcadeConfig,
+  normalizePetProfile,
   PET_ACCESSORY_CATALOG,
   PET_FOOD_CATALOG,
   petLevelFromXp,
   rebornPetProfile,
+  REFERRAL_REWARD_INVITEE,
+  REFERRAL_REWARD_INVITER,
   sanitizeSpecies,
   type MiniGameId,
   type PetProfile,
@@ -142,6 +146,29 @@ export async function POST(req: NextRequest) {
     }
 
     const nowIso = new Date().toISOString();
+    const refCodeInput = String(body?.refCode || "").trim().toUpperCase();
+    let referrerEmail: string | null = null;
+    const nextProfiles: PetProfilesMap = { ...profiles };
+
+    if (refCodeInput) {
+      const match = Object.values(profiles).find((p) => {
+        const norm = normalizePetProfile(p);
+        return norm.referralCode?.toUpperCase() === refCodeInput && norm.email !== email;
+      });
+      if (match) {
+        const normRef = normalizePetProfile(match);
+        referrerEmail = normRef.email;
+        nextProfiles[referrerEmail] = {
+          ...normRef,
+          coins: normRef.coins + REFERRAL_REWARD_INVITER,
+          totalCoinsEarned: (normRef.totalCoinsEarned || 0) + REFERRAL_REWARD_INVITER,
+          referralsCount: (normRef.referralsCount || 0) + 1,
+          referralCoinsEarned: (normRef.referralCoinsEarned || 0) + REFERRAL_REWARD_INVITER,
+        };
+      }
+    }
+
+    const starterCoins = 25 + (referrerEmail ? REFERRAL_REWARD_INVITEE : 0);
     const newProfile: PetProfile = {
       email,
       ownerName,
@@ -149,8 +176,8 @@ export async function POST(req: NextRequest) {
       petName,
       species,
       xp: 0,
-      coins: 25,
-      totalCoinsEarned: 25,
+      coins: starterCoins,
+      totalCoinsEarned: starterCoins,
       hunger: 100,
       health: 100,
       energy: 100,
@@ -164,16 +191,21 @@ export async function POST(req: NextRequest) {
       unlockedModules: [],
       highScores: {},
       gamesPlayed: 0,
+      referralCode: generateReferralCode(email, species),
+      referredBy: referrerEmail,
+      referralsCount: 0,
+      referralCoinsEarned: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
 
-    const nextProfiles = { ...profiles, [email]: newProfile };
+    nextProfiles[email] = newProfile;
     await saveProfiles(nextProfiles);
 
     return NextResponse.json({
       profile: newProfile,
       returning: false,
+      referralBonus: referrerEmail ? REFERRAL_REWARD_INVITEE : 0,
       leaderboard: buildLeaderboard(nextProfiles),
     });
   }

@@ -464,9 +464,27 @@ export type PetProfile = {
   unlockedModules: string[];
   highScores: Partial<Record<MiniGameId, number>>;
   gamesPlayed: number;
+  referralCode?: string;
+  referredBy?: string | null;
+  referralsCount?: number;
+  referralCoinsEarned?: number;
   createdAt: string;
   updatedAt: string;
 };
+
+export const REFERRAL_REWARD_INVITER = 50;
+export const REFERRAL_REWARD_INVITEE = 15;
+
+export function generateReferralCode(email: string, species: PetSpecies): string {
+  const prefix = getSpeciesDef(species).name.toUpperCase().slice(0, 4);
+  let hash = 0;
+  const s = email.trim().toLowerCase();
+  for (let i = 0; i < s.length; i++) {
+    hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+  }
+  const suffix = hash.toString(36).toUpperCase().padStart(4, "0").slice(0, 4);
+  return `${prefix}${suffix}`;
+}
 
 export type PetProfilesMap = Record<string, PetProfile>;
 
@@ -542,6 +560,10 @@ export function normalizePetProfile(raw: PetProfile): PetProfile {
     equippedAccessories: Array.isArray(raw.equippedAccessories) ? raw.equippedAccessories : [],
     unlockedModules: Array.isArray(raw.unlockedModules) ? raw.unlockedModules : [],
     highScores: raw.highScores && typeof raw.highScores === "object" ? raw.highScores : {},
+    referralCode: raw.referralCode || generateReferralCode(raw.email || "pet", sanitizeSpecies(raw.species)),
+    referredBy: raw.referredBy ?? null,
+    referralsCount: Number(raw.referralsCount || 0),
+    referralCoinsEarned: Number(raw.referralCoinsEarned || 0),
   };
 }
 

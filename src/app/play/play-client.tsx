@@ -17,7 +17,10 @@ import {
   type PetSpecies,
 } from "@/lib/xindepet";
 import { PetAvatar } from "@/components/arcade/PetAvatar";
+import { RiggedPetAvatar } from "@/components/arcade/RiggedPetAvatar";
 import { WebtoonIntro } from "@/components/arcade/WebtoonIntro";
+import { SharePetModal } from "@/components/arcade/SharePetModal";
+import { PetTutorialOverlay } from "@/components/arcade/PetTutorialOverlay";
 import { AiArenaGame } from "@/components/arcade/AiArenaGame";
 import { CyberDashGame } from "@/components/arcade/CyberDashGame";
 import { playGameSound } from "@/components/CelebrationOverlay";
@@ -41,6 +44,7 @@ type LeaderboardRow = {
 const STORAGE_EMAIL_KEY = "xindepet_player_email";
 const STORAGE_STORY_KEY = "xindepet_story_seen";
 const STORAGE_MUTE_KEY = "xindepet_sound_muted";
+const STORAGE_TUTORIAL_KEY = "xindepet_tutorial_done";
 
 export default function XindePetClient({ initialConfig }: { initialConfig: ArcadeConfig }) {
   const [config, setConfig] = useState<ArcadeConfig>(initialConfig);
@@ -49,6 +53,9 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
   const [booting, setBooting] = useState(true);
   const [showStory, setShowStory] = useState(false);
   const [soundMuted, setSoundMuted] = useState(false);
+  const [refCode, setRefCode] = useState("");
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   // Adoption / Reborn form
   const [returningMode, setReturningMode] = useState(false);
@@ -61,7 +68,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
   const [formError, setFormError] = useState("");
 
   // Hub state
-  const [tab, setTab] = useState<"pet" | "arcade" | "shop" | "leaderboard">("pet");
+  const [tab, setTab] = useState<"pet" | "arcade" | "shop" | "modules" | "leaderboard">("pet");
   const [activeGame, setActiveGame] = useState<MiniGameId | null>(null);
   const [toast, setToast] = useState<string>("");
   const [celebrating, setCelebrating] = useState(false);
@@ -87,9 +94,14 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
   useEffect(() => {
     let savedEmail = "";
     let storySeen = false;
+    let tutorialDone = false;
     try {
+      const params = new URLSearchParams(window.location.search);
+      const r = params.get("ref");
+      if (r) setRefCode(r.trim().toUpperCase());
       savedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || "";
       storySeen = localStorage.getItem(STORAGE_STORY_KEY) === "1";
+      tutorialDone = localStorage.getItem(STORAGE_TUTORIAL_KEY) === "1";
       if (localStorage.getItem(STORAGE_MUTE_KEY) === "1") setSoundMuted(true);
     } catch {}
     const qs = savedEmail ? `?email=${encodeURIComponent(savedEmail)}` : "";
@@ -99,6 +111,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         if (json.config) setConfig(json.config);
         if (json.profile) {
           setProfile(json.profile);
+          if (!tutorialDone) setShowTutorial(true);
         } else if (!storySeen) {
           setShowStory(true);
         }
@@ -109,6 +122,13 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
       })
       .finally(() => setBooting(false));
   }, []);
+
+  function finishTutorial() {
+    try {
+      localStorage.setItem(STORAGE_TUTORIAL_KEY, "1");
+    } catch {}
+    setShowTutorial(false);
+  }
 
   function toggleSoundMute() {
     setSoundMuted((prev) => {
@@ -159,6 +179,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
           whatsapp,
           petName,
           species,
+          refCode: refCode || undefined,
         }),
       });
       const json = await res.json();
@@ -170,12 +191,17 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
       if (Array.isArray(json.leaderboard)) setLeaderboard(json.leaderboard);
       try {
         localStorage.setItem(STORAGE_EMAIL_KEY, cleanEmail);
+        if (localStorage.getItem(STORAGE_TUTORIAL_KEY) !== "1") {
+          setShowTutorial(true);
+        }
       } catch {}
       playGameSound("levelup", false);
       showToast(
         json.returning
           ? `Selamat datang kembali! ${json.profile.petName} menunggumu.`
-          : `🎉 ${json.profile.petName} berhasil diadopsi! Bonus +25 XindeCoin masuk!`,
+          : json.referralBonus
+            ? `🎉 ${json.profile.petName} diadopsi! Bonus +${25 + json.referralBonus} XindeCoin (termasuk bonus referral!)`
+            : `🎉 ${json.profile.petName} berhasil diadopsi! Bonus +25 XindeCoin masuk!`,
       );
     } catch {
       setFormError("Koneksi bermasalah, coba lagi ya.");
@@ -308,15 +334,6 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
     setActiveGame(null);
   }
 
-  function sharePetToWhatsapp() {
-    if (!profile) return;
-    const lv = petLevelFromXp(profile.xp);
-    const stg = computePetStage(lv.level, true);
-    const sp = getSpeciesDef(profile.species);
-    const text = `Aku pelihara Cyber ${sp.name} "${profile.petName}" (Lv.${lv.level} · Evolusi ${stg.stage} ${stg.title}) di XindePet Arcade! Kumpulin XindeCoin bisa ditukar modul AI gratis. Main bareng yuk: https://xindelabs.web.id/play`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-  }
-
   if (!config.enabled) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#050A07] px-6 text-center text-white">
@@ -361,13 +378,6 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowStory(true)}
-                className="rounded-lg border border-white/15 px-2.5 py-1 font-mono text-[11px] text-white/70 hover:border-[#00FF88]/50 hover:text-[#00FF88]"
-              >
-                📖 Story
-              </button>
-              <button
-                type="button"
                 onClick={toggleSoundMute}
                 aria-label="Toggle sound"
                 className="rounded-lg border border-white/15 px-2 py-1 text-xs text-white/70 hover:text-white"
@@ -385,20 +395,11 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                 onClick={logoutPet}
                 className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-white/60 hover:text-white"
               >
-                Ganti Akun
+                Keluar
               </button>
             </div>
           ) : (
             <div className="flex items-center gap-2.5">
-              {!showStory ? (
-                <button
-                  type="button"
-                  onClick={() => setShowStory(true)}
-                  className="rounded-lg border border-[#00FF88]/30 bg-[#00FF88]/10 px-2.5 py-1 font-mono text-[11px] font-bold text-[#00FF88]"
-                >
-                  📖 Prolog
-                </button>
-              ) : null}
               <button
                 type="button"
                 onClick={toggleSoundMute}
@@ -434,6 +435,16 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         </div>
       ) : null}
 
+      {/* Share Pet & Referral Modal */}
+      {shareOpen && profile ? (
+        <SharePetModal profile={profile} onClose={() => setShareOpen(false)} />
+      ) : null}
+
+      {/* 1-Time Interactive Guided Tutorial */}
+      {showTutorial && profile && !profile.isDead && !activeGame ? (
+        <PetTutorialOverlay onFinish={finishTutorial} />
+      ) : null}
+
       {/* Evolution Celebration Modal */}
       {evolutionModal ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
@@ -446,11 +457,12 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
             </h3>
             <p className="mt-1 font-mono text-xs text-amber-300">{evolutionModal.title}</p>
             <div className="my-5">
-              <PetAvatar
+              <RiggedPetAvatar
                 species={evolutionModal.species}
                 stage={evolutionModal.stage}
-                size={220}
+                size={230}
                 celebrating
+                muted={soundMuted}
               />
             </div>
             <p className="rounded-xl border border-[#00FF88]/30 bg-[#00FF88]/10 px-3 py-2 text-xs text-[#A7F3D0]">
@@ -506,7 +518,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         </div>
       ) : null}
 
-      <main className="mx-auto max-w-5xl px-4 py-8">
+      <main className="mx-auto max-w-5xl px-4 py-8 pb-28">
         {booting ? (
           <div className="py-24 text-center font-mono text-xs text-white/50">
             Menyiapkan Cyber Pets...
@@ -514,7 +526,6 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
         ) : showStory ? (
           <WebtoonIntro
             muted={soundMuted}
-            onToggleMute={toggleSoundMute}
             onComplete={finishStory}
           />
         ) : !profile ? (
@@ -620,6 +631,11 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                 </div>
 
                 <div className="mt-5 space-y-3.5">
+                  {refCode && !returningMode ? (
+                    <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 font-mono text-[11px] text-amber-200">
+                      🎁 Kode undangan <strong>{refCode}</strong> aktif! Kamu dapat bonus ekstra <strong>+15 XindeCoin</strong>!
+                    </div>
+                  ) : null}
                   {!returningMode ? (
                     <>
                       <div>
@@ -819,29 +835,6 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               </div>
             ) : null}
 
-            {/* Navigation Tabs */}
-            <div className="flex flex-wrap gap-2">
-              {[
-                { id: "pet", label: "🏠 Rawat Pet" },
-                { id: "arcade", label: `🎮 Arcade (${enabledGames.length} Game)` },
-                { id: "shop", label: "🏪 XindeCoin Shop" },
-                { id: "leaderboard", label: "🏆 Leaderboard" },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTab(t.id as typeof tab)}
-                  className={`rounded-xl px-4 py-2.5 text-xs font-bold transition ${
-                    tab === t.id
-                      ? "bg-[#00FF88] text-[#050A07]"
-                      : "border border-[#163020] bg-[#0A140E] text-white/75 hover:border-[#00FF88]/50 hover:text-white"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
             {/* TAB 1: RAWAT PET */}
             {tab === "pet" ? (
               <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
@@ -856,15 +849,14 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                   </div>
 
                   <div className="my-5">
-                    <PetAvatar
+                    <RiggedPetAvatar
                       species={profile.species}
                       stage={stage.stage}
                       equippedAccessories={profile.equippedAccessories}
                       hunger={profile.hunger}
                       isDead={profile.isDead}
-                      size={230}
+                      size={250}
                       celebrating={celebrating}
-                      interactive
                       muted={soundMuted}
                     />
                   </div>
@@ -894,17 +886,10 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTab("shop")}
-                      className="rounded-xl border border-[#00FF88]/40 bg-[#00FF88]/10 px-4 py-2.5 text-xs font-bold text-[#00FF88] hover:bg-[#00FF88]/20"
+                      onClick={() => setShareOpen(true)}
+                      className="rounded-xl border border-amber-400/45 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
                     >
-                      🍖 Beri Makan / Modul
-                    </button>
-                    <button
-                      type="button"
-                      onClick={sharePetToWhatsapp}
-                      className="rounded-xl border border-white/15 px-3.5 py-2.5 text-xs font-semibold text-white/75 hover:border-[#00FF88]/40 hover:text-white"
-                    >
-                      📤 Share Pet
+                      📤 Share (+50 Koin)
                     </button>
                   </div>
                 </div>
@@ -1221,6 +1206,66 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               </div>
             ) : null}
 
+            {/* TAB 3B: MODUL BELAJAR DEDICATED TAB */}
+            {tab === "modules" ? (
+              <section className="space-y-4">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#00FF88]">
+                    // +80 xp booster evolusi + buka modul belajar gratis!
+                  </p>
+                  <h2 className="mt-1 text-xl font-bold text-white">📚 Modul Belajar &amp; Hadiah Spesial</h2>
+                </div>
+                <div className="grid gap-4 md:grid-cols-3">
+                  {activeModules.map((mod) => {
+                    const unlocked = profile.unlockedModules.includes(mod.id);
+                    return (
+                      <div
+                        key={mod.id}
+                        className={`flex flex-col justify-between rounded-2xl border p-4 ${
+                          unlocked
+                            ? "border-[#00FF88]/50 bg-[#071911]"
+                            : "border-[#163020] bg-[#0A140E]"
+                        }`}
+                      >
+                        <div>
+                          <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-2 py-0.5 font-mono text-[9px] font-bold text-[#00FF88]">
+                            {mod.badge} · +80 XP
+                          </span>
+                          <h3 className="mt-2.5 text-sm font-bold text-white">{mod.title}</h3>
+                          <p className="mt-1 text-xs leading-relaxed text-white/60">{mod.description}</p>
+                        </div>
+                        <div className="mt-4 border-t border-white/10 pt-3">
+                          {unlocked ? (
+                            <a
+                              href={mod.rewardUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block w-full rounded-xl bg-[#00FF88]/15 py-2 text-center text-xs font-bold text-[#00FF88] hover:bg-[#00FF88] hover:text-[#050A07]"
+                            >
+                              ✓ Terbuka — Buka Modul ↗
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                callShopAction(
+                                  { action: "buy_module", moduleId: mod.id },
+                                  "Modul berhasil dibuka!",
+                                )
+                              }
+                              className="w-full rounded-xl bg-[#00FF88] py-2 text-xs font-black text-[#050A07] hover:bg-[#5cffb3]"
+                            >
+                              Tukar 🪙 {mod.cost} Koin
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
+
             {/* TAB 4: LEADERBOARD */}
             {tab === "leaderboard" ? (
               <div className="rounded-3xl border border-[#163020] bg-[#0A140E] p-5">
@@ -1273,6 +1318,83 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
           </div>
         )}
       </main>
+
+      {/* MOBILE-FIRST BOTTOM NAVIGATION BAR (WITH PROMINENT CENTER 'PLAY' BUTTON) */}
+      {profile && !profile.isDead && !activeGame && !showStory ? (
+        <nav
+          aria-label="Navigasi Cyber Pet"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-[#163020] bg-[#050A07]/95 backdrop-blur-lg"
+        >
+          <div className="mx-auto grid max-w-lg grid-cols-5 items-end px-2 pb-2.5 pt-1.5">
+            <button
+              type="button"
+              onClick={() => setTab("pet")}
+              className={`flex flex-col items-center gap-0.5 py-1 transition ${
+                tab === "pet" ? "text-[#00FF88]" : "text-white/55 hover:text-white"
+              }`}
+            >
+              <span className="text-lg">🏠</span>
+              <span className="font-mono text-[10px] font-bold">Pet</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab("shop")}
+              className={`flex flex-col items-center gap-0.5 py-1 transition ${
+                tab === "shop" ? "text-[#00FF88]" : "text-white/55 hover:text-white"
+              }`}
+            >
+              <span className="text-lg">🏪</span>
+              <span className="font-mono text-[10px] font-bold">Shop</span>
+            </button>
+
+            {/* PROMINENT CENTER 'SCAN ME' STYLE PLAY BUTTON */}
+            <div className="flex flex-col items-center">
+              <button
+                type="button"
+                onClick={() => setTab("arcade")}
+                aria-label="Main Arcade Mini-Games"
+                className={`-mt-7 flex h-14 w-14 flex-col items-center justify-center rounded-full border-4 border-[#050A07] shadow-[0_0_26px_rgba(0,255,136,0.55)] transition active:scale-95 ${
+                  tab === "arcade"
+                    ? "bg-white text-[#050A07]"
+                    : "bg-[#00FF88] text-[#050A07] hover:bg-[#5cffb3]"
+                }`}
+              >
+                <span className="text-xl leading-none">🎮</span>
+              </button>
+              <span
+                className={`mt-0.5 font-mono text-[10px] font-black tracking-wider ${
+                  tab === "arcade" ? "text-[#00FF88]" : "text-[#A7F3D0]"
+                }`}
+              >
+                PLAY
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setTab("modules")}
+              className={`flex flex-col items-center gap-0.5 py-1 transition ${
+                tab === "modules" ? "text-[#00FF88]" : "text-white/55 hover:text-white"
+              }`}
+            >
+              <span className="text-lg">📚</span>
+              <span className="font-mono text-[10px] font-bold">Modul</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab("leaderboard")}
+              className={`flex flex-col items-center gap-0.5 py-1 transition ${
+                tab === "leaderboard" ? "text-[#00FF88]" : "text-white/55 hover:text-white"
+              }`}
+            >
+              <span className="text-lg">🏆</span>
+              <span className="font-mono text-[10px] font-bold">Rank</span>
+            </button>
+          </div>
+        </nav>
+      ) : null}
     </div>
   );
 }

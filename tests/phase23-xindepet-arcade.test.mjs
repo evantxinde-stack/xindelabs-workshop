@@ -140,4 +140,25 @@ test("Phase 23: XindePet routes, reborn action, lead dedupe, and Admin Arcade ex
   const playClient = fs.readFileSync(path.join(root, "src/app/play/play-client.tsx"), "utf8");
   assert.match(playClient, /WebtoonIntro/);
   assert.match(playClient, /playPetVoice/);
+  assert.match(playClient, /RiggedPetAvatar/);
+  assert.match(playClient, /SharePetModal/);
+  assert.match(playClient, /PetTutorialOverlay/);
+  assert.doesNotMatch(playClient, /📖 Story/);
+  assert.doesNotMatch(playClient, /📖 Prolog/);
+
+  const rigged = fs.readFileSync(
+    path.join(root, "src/components/arcade/RiggedPetAvatar.tsx"),
+    "utf8",
+  );
+  assert.match(rigged, /rigTailWag/);
+  assert.match(rigged, /rigEarExcitedL/);
+  assert.match(rigged, /rigLegKickA/);
+  assert.match(rigged, /rigBlink/);
+
+  const shareModal = fs.readFileSync(
+    path.join(root, "src/components/arcade/SharePetModal.tsx"),
+    "utf8",
+  );
+  assert.match(shareModal, /IG Story \(9:16\)/);
+  assert.match(shareModal, /TikTok Story/);
 });

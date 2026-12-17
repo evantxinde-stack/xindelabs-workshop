@@ -48,39 +48,41 @@ const STORY_PANELS: StoryPanel[] = [
 
 export function WebtoonIntro({
   muted,
-  onToggleMute,
   onComplete,
 }: {
   muted: boolean;
-  onToggleMute: () => void;
   onComplete: () => void;
 }) {
   const [idx, setIdx] = useState(0);
-  const [bgmActive, setBgmActive] = useState(false);
   const bgmRef = useRef<PrologBgmController | null>(null);
   const touchStartX = useRef(0);
 
-  // Clean up BGM on unmount
+  // Auto-start suspenseful BGM right at the beginning of the Prolog (with 1-shot gesture unlock fallback)
   useEffect(() => {
-    bgmRef.current = new PrologBgmController();
-    return () => {
-      bgmRef.current?.stop();
-    };
-  }, []);
+    const ctrl = new PrologBgmController();
+    bgmRef.current = ctrl;
 
-  // Sync mute toggle with BGM
-  useEffect(() => {
-    if (muted) {
-      bgmRef.current?.stop();
-      setBgmActive(false);
-    }
+    const tryStart = () => {
+      if (!muted && !ctrl.isRunning()) {
+        ctrl.start();
+      }
+    };
+
+    tryStart();
+    window.addEventListener("pointerdown", tryStart, { once: true });
+    window.addEventListener("keydown", tryStart, { once: true });
+
+    return () => {
+      window.removeEventListener("pointerdown", tryStart);
+      window.removeEventListener("keydown", tryStart);
+      ctrl.stop();
+    };
   }, [muted]);
 
   function ensureBgmStarted() {
     if (muted) return;
     if (bgmRef.current && !bgmRef.current.isRunning()) {
       bgmRef.current.start();
-      setBgmActive(true);
     }
   }
 
@@ -159,29 +161,9 @@ export function WebtoonIntro({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="rounded-full border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-1 font-mono text-[10px] font-bold tracking-widest text-[#00FF88]">
-              {panel.chapter}
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!muted && !bgmActive) {
-                  ensureBgmStarted();
-                } else {
-                  onToggleMute();
-                }
-              }}
-              className={`rounded-full border px-3 py-1 font-mono text-[10px] font-bold transition ${
-                !muted && bgmActive
-                  ? "border-[#00FF88]/50 bg-[#00FF88]/15 text-[#00FF88]"
-                  : "border-white/15 bg-white/5 text-white/65 hover:text-white"
-              }`}
-            >
-              {muted ? "🔇 BGM Off" : bgmActive ? "🔊 BGM Aktif" : "🎵 Nyalakan BGM"}
-            </button>
-          </div>
+          <span className="rounded-full border border-[#00FF88]/40 bg-[#00FF88]/10 px-3 py-1 font-mono text-[10px] font-bold tracking-widest text-[#00FF88]">
+            {panel.chapter}
+          </span>
 
           <button
             type="button"
