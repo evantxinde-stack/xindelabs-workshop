@@ -336,7 +336,7 @@ export type PetAccessoryItem = {
   name: string;
   icon: string;
   cost: number;
-  slot: "head" | "aura" | "outfit";
+  slot: "head" | "eyes" | "ears" | "outfit" | "back" | "aura";
   description: string;
 };
 
@@ -346,8 +346,16 @@ export const PET_ACCESSORY_CATALOG: PetAccessoryItem[] = [
     name: "Cyber Visor",
     icon: "🕶️",
     cost: 40,
-    slot: "head",
-    description: "Kacamata neon hijau khas AI Builder.",
+    slot: "eyes",
+    description: "Kacamata lengkung holografik neon 3D khas AI Builder.",
+  },
+  {
+    id: "neon_headphones",
+    name: "Neon Headphones",
+    icon: "🎧",
+    cost: 60,
+    slot: "ears",
+    description: "Headset cyber 3D dengan LED ring neon berdenyut & mic boom.",
   },
   {
     id: "founder_hoodie",
@@ -355,7 +363,7 @@ export const PET_ACCESSORY_CATALOG: PetAccessoryItem[] = [
     icon: "🧥",
     cost: 70,
     slot: "outfit",
-    description: "Outfit santai tapi omzet jalan otomatis.",
+    description: "Tech-collar & jubah Cyber Founder 3D berkibar di punggung Pet.",
   },
   {
     id: "neon_crown",
@@ -363,7 +371,15 @@ export const PET_ACCESSORY_CATALOG: PetAccessoryItem[] = [
     icon: "👑",
     cost: 90,
     slot: "head",
-    description: "Mahkota emas untuk pemilik AI Pet elit.",
+    description: "Mahkota emas metallic 5 puncak dengan permata emerald 3D.",
+  },
+  {
+    id: "cyber_jetpack",
+    name: "Cyber Jetpack",
+    icon: "🚀",
+    cost: 110,
+    slot: "back",
+    description: "Roket kembar 3D dengan semburan plasma neon menyala saat lompat!",
   },
   {
     id: "matrix_aura",
@@ -371,7 +387,7 @@ export const PET_ACCESSORY_CATALOG: PetAccessoryItem[] = [
     icon: "✨",
     cost: 120,
     slot: "aura",
-    description: "Lingkaran energi neon berputar di sekitar Pet.",
+    description: "Dual cincin giroskop hologram & kristal energi 3D mengorbit.",
   },
 ];
 

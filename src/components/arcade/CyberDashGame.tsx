@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playGameSound } from "@/components/CelebrationOverlay";
+import { buildPetAccessories3D, type PetAccessories3DHandle } from "@/components/arcade/petAccessories3D";
 
 type EntityKind = "coin" | "shield" | "low_barrier" | "laser_gate" | "cyber_train";
 
@@ -29,6 +30,7 @@ export function CyberDashGame({
   petName,
   species,
   stage = 1,
+  equippedAccessories = [],
   eventMultiplier = 1,
   onFinish,
   onCancel,
@@ -36,6 +38,7 @@ export function CyberDashGame({
   petName: string;
   species: PetSpecies;
   stage?: 1 | 2 | 3 | number;
+  equippedAccessories?: string[];
   eventMultiplier?: number;
   onFinish: (result: { score: number; rawCoins: number }) => void;
   onCancel: () => void;
@@ -186,25 +189,37 @@ export function CyberDashGame({
 
     const glbHolder = new THREE.Group();
     glbHolder.position.y = 0.36;
+    glbHolder.rotation.y = Math.PI; // face forward down the 3D cyber highway!
     playerGroup.add(glbHolder);
+    let accHandle: PetAccessories3DHandle | null = null;
     const glbPath = `/pets/${species}-s${safeStg}.glb`;
-    fetch(glbPath, { method: "HEAD" })
-      .then((res) => {
-        if (!res.ok) return;
-        new GLTFLoader().load(glbPath, (gltf) => {
-          const m = gltf.scene;
-          const box = new THREE.Box3().setFromObject(m);
-          const sz = box.getSize(new THREE.Vector3());
-          const scale = 1.6 / (Math.max(sz.x, sz.y, sz.z) || 1);
-          m.scale.setScalar(scale);
-          const center = box.getCenter(new THREE.Vector3());
-          m.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-          m.rotation.y = Math.PI; // face forward down the 3D cyber highway!
-          glbHolder.add(m);
-          petSprite.visible = false;
-        });
-      })
-      .catch(() => {});
+    new GLTFLoader().load(
+      glbPath,
+      (gltf) => {
+        const m = gltf.scene;
+        const box = new THREE.Box3().setFromObject(m);
+        const sz = box.getSize(new THREE.Vector3());
+        const scale = 1.6 / (Math.max(sz.x, sz.y, sz.z) || 1);
+        m.scale.setScalar(scale);
+        const center = box.getCenter(new THREE.Vector3());
+        m.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+        glbHolder.add(m);
+        petSprite.visible = false;
+
+        if (equippedAccessories.length > 0) {
+          m.updateMatrixWorld(true);
+          const normBox = new THREE.Box3().setFromObject(m);
+          accHandle = buildPetAccessories3D({
+            equippedIds: equippedAccessories,
+            bounds: normBox,
+            species,
+          });
+          glbHolder.add(accHandle.group);
+        }
+      },
+      undefined,
+      () => {},
+    );
 
     // Shield Sphere (hidden unless active)
     const shieldSphere = new THREE.Mesh(
@@ -461,14 +476,19 @@ export function CyberDashGame({
       }
       playerGroup.position.y = playerY;
 
-      // Slide squash
+      // Slide squash + live 3D accessories animation (jetpack flares when jumping, cape billows!)
       if (slideTimer > 0) {
         slideTimer = Math.max(0, slideTimer - dt);
         petSprite.scale.set(2.05, 0.9, 1);
         petSprite.position.y = 0.72;
+        glbHolder.scale.set(1.08, 0.55, 1.08);
       } else {
         petSprite.scale.set(1.9, 1.6, 1);
         petSprite.position.y = 1.28 + Math.sin(elapsed * 8) * 0.06;
+        glbHolder.scale.set(1, 1, 1);
+      }
+      if (accHandle) {
+        accHandle.update(elapsed, playerY > 0.25);
       }
 
       shieldSphere.visible = shield;
@@ -583,9 +603,13 @@ export function CyberDashGame({
       window.removeEventListener("resize", onResize);
       domEl.removeEventListener("touchstart", onTouchStart);
       domEl.removeEventListener("touchend", onTouchEnd);
+      if (accHandle) {
+        accHandle.dispose();
+        accHandle = null;
+      }
       renderer.dispose();
     };
-  }, [phase, species, stage, onFinish]);
+  }, [phase, species, stage, equippedAccessories, onFinish]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#020705] sm:p-4">

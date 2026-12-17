@@ -5,11 +5,10 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playPetVoice } from "@/lib/pet-sounds";
+import { buildPetAccessories3D, type PetAccessories3DHandle } from "@/components/arcade/petAccessories3D";
 
 /**
- * Calibrated anchor points (normalized 0..1 on the 320x268 canvas) for all 12 Cyber Pets
- * so equipped accessories (Neon Crown, Cyber Visor, Founder Hoodie) actually sit ON the pet's
- * head, eyes, and torso — and move dynamically with the pet's animation!
+ * Calibrated 2D fallback anchor points (used only if a .glb fails to load).
  */
 const PET_ANCHORS: Record<
   PetSpecies,
@@ -30,11 +29,12 @@ const PET_ANCHORS: Record<
 };
 
 /**
- * Dual-Mode Cyber Pet Stage:
- * 1) Automatically loads real rigged 3D model `/pets/{species}-s{stage}.glb` (Three.js GLTFLoader +
- *    360° orbit + animation clips + real 3D Crown/Visor/Aura attachments) whenever a .glb file exists!
- * 2) Otherwise renders the user's exact original artwork with 60fps Live Mesh deformation AND draws
- *    equipped accessories (Crown, Visor, Hoodie, Matrix Aura) directly ON the pet's head/eyes/torso!
+ * Frameless, Transparent, Large-Scale 3D Cyber Pet Stage:
+ * - Renders the real 3D textured `.glb` model floating cleanly in the center with NO box border
+ *   and NO pedestal ring underneath.
+ * - Dynamically mounts all 6 modular 3D PBR accessories (Neon Crown, Cyber Visor, Neon Headphones,
+ *   Founder Hoodie + Cape, Cyber Jetpack with plasma flames, Matrix Aura) directly onto the pet's
+ *   measured 3D Box3 bounds with zero reload flicker when toggling accessories!
  */
 export function LiveMeshPetAvatar({
   species,
@@ -42,7 +42,7 @@ export function LiveMeshPetAvatar({
   equippedAccessories = [],
   hunger = 100,
   isDead = false,
-  size = 260,
+  size = 340,
   celebrating = false,
   muted = false,
   glbUrl,
@@ -62,13 +62,24 @@ export function LiveMeshPetAvatar({
   const excitedUntilRef = useRef(0);
   const [excited, setExcited] = useState(false);
   const [burstKey, setBurstKey] = useState(0);
-  const [hasGlb, setHasGlb] = useState(false);
+  const [hasGlb, setHasGlb] = useState(true);
+
+  // Refs for instant 0ms accessory swapping without reloading the .glb model!
+  const rootGroupRef = useRef<THREE.Group | null>(null);
+  const modelBoundsRef = useRef<THREE.Box3 | null>(null);
+  const accHandleRef = useRef<PetAccessories3DHandle | null>(null);
+  const equippedRef = useRef<string[]>(equippedAccessories);
+  const speciesRef = useRef<PetSpecies>(species);
+
+  equippedRef.current = equippedAccessories;
+  speciesRef.current = species;
 
   const starving = !isDead && hunger < 30;
   const hasVisor = equippedAccessories.includes("cyber_visor");
   const hasCrown = equippedAccessories.includes("neon_crown");
   const hasHoodie = equippedAccessories.includes("founder_hoodie");
-  const hasAura = equippedAccessories.includes("matrix_aura") || stage >= 3;
+  const hasAura = equippedAccessories.includes("matrix_aura");
+  const equippedKey = [...equippedAccessories].sort().join(",");
 
   const safeStage = stage >= 3 ? 3 : stage === 2 ? 2 : 1;
   const spriteSrc = petSpriteUrl(species, safeStage);
@@ -78,118 +89,108 @@ export function LiveMeshPetAvatar({
     if (celebrating) excitedUntilRef.current = performance.now() + 1400;
   }, [celebrating]);
 
-  // 1. Auto-detect if a real 3D .glb model exists in public/pets/{species}-s{stage}.glb
+  // Helper to rebuild/swap 3D accessories immediately onto the loaded 3D pet
+  function syncAccessoriesOnStage() {
+    const rootGroup = rootGroupRef.current;
+    const bounds = modelBoundsRef.current;
+    if (!rootGroup || !bounds) return;
+
+    if (accHandleRef.current) {
+      rootGroup.remove(accHandleRef.current.group);
+      accHandleRef.current.dispose();
+      accHandleRef.current = null;
+    }
+
+    if (isDead || equippedRef.current.length === 0) return;
+
+    const handle = buildPetAccessories3D({
+      equippedIds: equippedRef.current,
+      bounds,
+      species: speciesRef.current,
+    });
+    rootGroup.add(handle.group);
+    accHandleRef.current = handle;
+  }
+
+  // Hot-swap 3D accessories whenever user equips/unequips in Shop (zero .glb reload!)
+  useEffect(() => {
+    syncAccessoriesOnStage();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [equippedKey, isDead]);
+
+  // 1. Real Three.js Transparent Frameless 3D GLB Viewer
   useEffect(() => {
     let cancelled = false;
-    setHasGlb(false);
-    fetch(autoGlbPath, { method: "HEAD" })
-      .then((res) => {
-        if (!cancelled && res.ok) setHasGlb(true);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [autoGlbPath]);
-
-  // 2. Real Three.js 3D GLB Viewer (activates automatically when .glb file is present!)
-  useEffect(() => {
-    if (!hasGlb) return;
+    setHasGlb(true);
     const container = glbMountRef.current;
     if (!container) return;
 
-    const w = container.clientWidth || 320;
-    const h = container.clientHeight || 268;
+    const w = container.clientWidth || size;
+    const h = container.clientHeight || size;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x040d09);
+    scene.background = null; // 100% transparent — no dark box frame!
 
-    const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
-    camera.position.set(0, 1.35, 3.6);
-    camera.lookAt(0, 0.8, 0);
+    const camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 100);
+    camera.position.set(0, 1.28, 3.35);
+    camera.lookAt(0, 0.96, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    renderer.setClearColor(0x000000, 0);
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.25;
+    renderer.toneMappingExposure = 1.28;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xdfffe8, 0x0b1f16, 1.35));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    // 3-point futuristic studio lighting (no pedestal ring!)
+    scene.add(new THREE.HemisphereLight(0xeafff2, 0x0b1f16, 1.45));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.75);
     keyLight.position.set(4, 6, 5);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x88ffbb, 0.8);
+    const fillLight = new THREE.DirectionalLight(0x88ffbb, 0.9);
     fillLight.position.set(-4, 3, 4);
     scene.add(fillLight);
-    const rimLight = new THREE.PointLight(0x00ff88, 3.2, 14);
-    rimLight.position.set(-2.5, 2.5, -2.5);
+    const rimLight = new THREE.PointLight(0x00ff88, 3.0, 14);
+    rimLight.position.set(-2.4, 2.8, -2.6);
     scene.add(rimLight);
-
-    // Pedestal ring
-    const pad = new THREE.Mesh(
-      new THREE.RingGeometry(0.7, 1.05, 36),
-      new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide, transparent: true, opacity: 0.6 }),
-    );
-    pad.rotation.x = -Math.PI / 2;
-    scene.add(pad);
 
     const rootGroup = new THREE.Group();
     scene.add(rootGroup);
-
-    // 3D Accessories — will attach to real Head bone when rigged, or rootGroup top as fallback!
-    let crownMesh: THREE.Mesh | null = null;
-    let visorMesh: THREE.Mesh | null = null;
-    if (hasCrown) {
-      crownMesh = new THREE.Mesh(
-        new THREE.TorusGeometry(0.24, 0.055, 10, 24),
-        new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.65, metalness: 0.9 }),
-      );
-      crownMesh.rotation.x = Math.PI / 2;
-      crownMesh.position.set(0, 1.72, 0);
-      rootGroup.add(crownMesh);
-    }
-    if (hasVisor) {
-      visorMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.52, 0.14, 0.18),
-        new THREE.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: 0.9 }),
-      );
-      visorMesh.position.set(0, 1.35, 0.42);
-      rootGroup.add(visorMesh);
-    }
-    if (hasAura) {
-      const auraRing = new THREE.Mesh(
-        new THREE.TorusGeometry(1.15, 0.025, 8, 48),
-        new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.7 }),
-      );
-      auraRing.position.y = 0.95;
-      rootGroup.add(auraRing);
-    }
+    rootGroupRef.current = rootGroup;
+    modelBoundsRef.current = null;
 
     let mixer: THREE.AnimationMixer | null = null;
     const riggedBones: { bone: THREE.Bone; restRot: THREE.Euler; role: "head" | "ear" | "tail" | "limb" | "body"; idx: number }[] = [];
+
     const loader = new GLTFLoader();
     loader.load(
       autoGlbPath,
       (gltf) => {
+        if (cancelled) return;
         const model = gltf.scene;
-        const box = new THREE.Box3().setFromObject(model);
-        const sz = box.getSize(new THREE.Vector3());
+        const rawBox = new THREE.Box3().setFromObject(model);
+        const sz = rawBox.getSize(new THREE.Vector3());
         const maxDim = Math.max(sz.x, sz.y, sz.z) || 1;
-        const scale = 1.65 / maxDim;
+        // Larger, bold centerpiece scale!
+        const scale = 2.08 / maxDim;
         model.scale.setScalar(scale);
-        const center = box.getCenter(new THREE.Vector3());
-        model.position.set(-center.x * scale, -box.min.y * scale + 0.02, -center.z * scale);
+        const center = rawBox.getCenter(new THREE.Vector3());
+        model.position.set(-center.x * scale, -rawBox.min.y * scale, -center.z * scale);
         rootGroup.add(model);
+
+        // Compute normalized local bounds inside rootGroup and attach real 3D PBR accessories!
+        model.updateMatrixWorld(true);
+        const normBox = new THREE.Box3().setFromObject(model);
+        modelBoundsRef.current = normBox;
+        syncAccessoriesOnStage();
 
         if (gltf.animations && gltf.animations.length > 0) {
           mixer = new THREE.AnimationMixer(model);
           mixer.clipAction(gltf.animations[0]).play();
         } else {
-          // Discover UniRig / GLTF Skeleton Bones for Procedural Real-Time 3D Animation!
           const allBones: { bone: THREE.Bone; worldPos: THREE.Vector3 }[] = [];
-          model.updateMatrixWorld(true);
           model.traverse((obj) => {
             if ((obj as THREE.Bone).isBone) {
               const wp = new THREE.Vector3();
@@ -197,9 +198,7 @@ export function LiveMeshPetAvatar({
               allBones.push({ bone: obj as THREE.Bone, worldPos: wp });
             }
           });
-
           if (allBones.length > 0) {
-            // Find spatial bounds of bones to classify head, ears, tail, and legs cleanly
             let maxY = -Infinity;
             let minY = Infinity;
             let minZ = Infinity;
@@ -209,36 +208,35 @@ export function LiveMeshPetAvatar({
               if (b.worldPos.z < minZ) minZ = b.worldPos.z;
             }
             const spanY = Math.max(0.01, maxY - minY);
-
-            let topBone: THREE.Bone | null = null;
             allBones.forEach((b, idx) => {
               const ny = (b.worldPos.y - minY) / spanY;
               const name = b.bone.name.toLowerCase();
               let role: "head" | "ear" | "tail" | "limb" | "body" = "body";
-              if (name.includes("ear") || ny > 0.85) {
-                role = "ear";
-              } else if (name.includes("head") || name.includes("neck") || ny > 0.68) {
-                role = "head";
-                if (!topBone || b.worldPos.y > maxY - 0.15) topBone = b.bone;
-              } else if (name.includes("tail") || (b.worldPos.z < minZ + 0.25 && ny > 0.25 && ny < 0.7)) {
-                role = "tail";
-              } else if (name.includes("leg") || name.includes("foot") || name.includes("arm") || ny < 0.35) {
-                role = "limb";
-              }
+              if (name.includes("ear") || ny > 0.85) role = "ear";
+              else if (name.includes("head") || name.includes("neck") || ny > 0.68) role = "head";
+              else if (name.includes("tail") || (b.worldPos.z < minZ + 0.25 && ny > 0.25 && ny < 0.7)) role = "tail";
+              else if (name.includes("leg") || name.includes("foot") || name.includes("arm") || ny < 0.35) role = "limb";
               riggedBones.push({ bone: b.bone, restRot: b.bone.rotation.clone(), role, idx });
             });
-
-            // Reposition 3D Crown & Visor near the discovered head bone height!
-            if (crownMesh) crownMesh.position.y = Math.min(1.9, maxY + 0.14);
-            if (visorMesh) visorMesh.position.y = Math.max(0.6, maxY - 0.16);
           }
         }
       },
       undefined,
       () => {
-        setHasGlb(false);
+        if (!cancelled) setHasGlb(false);
       },
     );
+
+    // Resize observer so stage stays sharp & centered on mobile/desktop
+    const onResize = () => {
+      if (!container) return;
+      const nw = container.clientWidth || size;
+      const nh = container.clientHeight || size;
+      camera.aspect = nw / nh;
+      camera.updateProjectionMatrix();
+      renderer.setSize(nw, nh);
+    };
+    window.addEventListener("resize", onResize);
 
     // Drag to rotate 360°
     let dragging = false;
@@ -271,7 +269,6 @@ export function LiveMeshPetAvatar({
       if (mixer) {
         mixer.update(dt);
       } else if (!isDead && riggedBones.length > 0) {
-        // Real-Time Procedural 3D Skeleton Animation (ears, head, tail, legs!)
         const mult = isExcited ? 2.6 : 1.0;
         const speed = isExcited ? 11.0 : 2.6;
         for (const rb of riggedBones) {
@@ -292,38 +289,50 @@ export function LiveMeshPetAvatar({
         }
       }
 
-      if (!dragging && !isDead) rootGroup.rotation.y += dt * 0.45;
+      if (accHandleRef.current && !isDead) {
+        accHandleRef.current.update(t, isExcited);
+      }
+
+      if (!dragging && !isDead) rootGroup.rotation.y += dt * 0.42;
       if (isDead) {
         rootGroup.position.y = 0;
         rootGroup.scale.set(1, 1, 1);
       } else if (isExcited) {
-        // Joyful 3D hop + elastic squash-and-stretch + wiggle!
         const hop = Math.abs(Math.sin(t * 13));
         rootGroup.position.y = hop * 0.42;
         rootGroup.scale.set(1 - hop * 0.08, 1 + hop * 0.12, 1 - hop * 0.08);
         rootGroup.rotation.z = Math.sin(t * 22) * 0.1;
       } else {
-        // Alive 3D breathing + subtle float
-        const breath = Math.sin(t * 2.6);
-        rootGroup.position.y = breath * 0.04;
-        rootGroup.scale.set(1 + breath * 0.02, 1 - breath * 0.018, 1 + breath * 0.02);
-        rootGroup.rotation.z = Math.sin(t * 1.4) * 0.025;
+        const breath = Math.sin(t * 2.5);
+        rootGroup.position.y = breath * 0.045;
+        rootGroup.scale.set(1 + breath * 0.018, 1 - breath * 0.016, 1 + breath * 0.018);
+        rootGroup.rotation.z = Math.sin(t * 1.3) * 0.022;
       }
+
       renderer.render(scene, camera);
       animId = requestAnimationFrame(tick);
     }
     animId = requestAnimationFrame(tick);
 
     return () => {
+      cancelled = true;
       cancelAnimationFrame(animId);
+      window.removeEventListener("resize", onResize);
       domEl.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      if (accHandleRef.current) {
+        accHandleRef.current.dispose();
+        accHandleRef.current = null;
+      }
+      rootGroupRef.current = null;
+      modelBoundsRef.current = null;
       renderer.dispose();
     };
-  }, [hasGlb, autoGlbPath, hasCrown, hasVisor, hasAura, isDead]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoGlbPath, species, size, isDead]);
 
-  // 3. Fallback Live Mesh Animator + REAL On-Character Accessories drawn onto the Pet!
+  // 2. Transparent 2D Fallback Canvas (only if .glb fails to load)
   useEffect(() => {
     if (hasGlb) return;
     const canvas = canvasRef.current;
@@ -332,7 +341,7 @@ export function LiveMeshPetAvatar({
     if (!ctx) return;
 
     const W = 320;
-    const H = 268;
+    const H = 320;
     const img = new Image();
     img.src = spriteSrc;
 
@@ -342,14 +351,6 @@ export function LiveMeshPetAvatar({
     };
 
     const anchor = PET_ANCHORS[species] || PET_ANCHORS.naga;
-    const motes = Array.from({ length: 14 }, (_, i) => ({
-      x: (i * 29) % W,
-      y: (i * 47) % H,
-      r: 1.5 + (i % 3),
-      speed: 14 + (i % 5) * 6,
-      phase: i * 0.7,
-    }));
-
     let animId = 0;
     const SLICES = 28;
 
@@ -359,8 +360,6 @@ export function LiveMeshPetAvatar({
       const exciteRemain = Math.max(0, (excitedUntilRef.current - now) / 900);
 
       ctx!.clearRect(0, 0, W, H);
-      ctx!.fillStyle = "#040D09";
-      ctx!.fillRect(0, 0, W, H);
 
       const hopY = isDead
         ? 0
@@ -368,10 +367,7 @@ export function LiveMeshPetAvatar({
           ? -Math.abs(Math.sin(t * 14)) * 18 * Math.min(1, exciteRemain + 0.3)
           : Math.sin(t * 2.4) * 3.5;
 
-      const headSwayX = isDead
-        ? 0
-        : Math.sin(t * (isExcited ? 16 : 2.9)) * (isExcited ? 9 : 3.8);
-
+      const headSwayX = isDead ? 0 : Math.sin(t * (isExcited ? 16 : 2.9)) * (isExcited ? 9 : 3.8);
       const baseScaleX = isDead ? 1 : isExcited ? 1 + Math.sin(t * 18) * 0.045 : 1 + Math.sin(t * 2.4) * 0.014;
       const baseScaleY = isDead ? 1 : isExcited ? 1 - Math.sin(t * 18) * 0.04 : 1 - Math.sin(t * 2.4) * 0.012;
 
@@ -379,8 +375,8 @@ export function LiveMeshPetAvatar({
         const iw = img.naturalWidth;
         const ih = img.naturalHeight;
         const srcSliceH = ih / SLICES;
-        const padX = 16;
-        const padY = 14;
+        const padX = 10;
+        const padY = 16;
         const drawW = W - padX * 2;
         const drawH = H - padY * 2;
         const dstSliceH = drawH / SLICES;
@@ -423,9 +419,7 @@ export function LiveMeshPetAvatar({
         }
         ctx!.restore();
 
-        // === DRAW EQUIPPED ACCESSORIES DIRECTLY ON THE CHARACTER! ===
         if (!isDead) {
-          // 1. MATRIX AURA: Rotating neon energy rings around the pet!
           if (hasAura) {
             ctx!.save();
             ctx!.translate(W / 2, H / 2 + hopY * 0.4);
@@ -434,12 +428,10 @@ export function LiveMeshPetAvatar({
             ctx!.lineWidth = 2.5;
             ctx!.setLineDash([12, 10]);
             ctx!.beginPath();
-            ctx!.arc(0, 0, 114, 0, Math.PI * 2);
+            ctx!.arc(0, 0, 128, 0, Math.PI * 2);
             ctx!.stroke();
             ctx!.restore();
           }
-
-          // 2. FOUNDER HOODIE: Glowing neon cyber tech-collar & hoodie trim on torso!
           if (hasHoodie) {
             const tx = W * 0.5 + headSwayX * 0.35;
             const ty = H * anchor.torsoY + hopY;
@@ -451,25 +443,12 @@ export function LiveMeshPetAvatar({
             ctx!.ellipse(tx, ty, 52, 14, 0, 0, Math.PI);
             ctx!.fill();
             ctx!.stroke();
-            // Hoodie glowing drawstrings
-            ctx!.strokeStyle = "#FFFFFF";
-            ctx!.lineWidth = 2;
-            ctx!.beginPath();
-            ctx!.moveTo(tx - 12, ty + 6);
-            ctx!.lineTo(tx - 15, ty + 24);
-            ctx!.moveTo(tx + 12, ty + 6);
-            ctx!.lineTo(tx + 15, ty + 24);
-            ctx!.stroke();
             ctx!.restore();
           }
-
-          // 3. CYBER VISOR: Glowing neon holographic shades right across the pet's eyes!
           if (hasVisor) {
             const vx = W * anchor.visorX + headSwayX * 0.8;
             const vy = H * anchor.visorY + hopY;
             ctx!.save();
-            ctx!.shadowColor = "#00FF88";
-            ctx!.shadowBlur = 14;
             ctx!.fillStyle = "rgba(0, 255, 136, 0.78)";
             ctx!.strokeStyle = "#FFFFFF";
             ctx!.lineWidth = 2;
@@ -477,24 +456,14 @@ export function LiveMeshPetAvatar({
             ctx!.roundRect(vx - 32, vy - 9, 64, 18, 9);
             ctx!.fill();
             ctx!.stroke();
-            // Futuristic scan highlight bar inside visor
-            ctx!.fillStyle = "rgba(5, 10, 7, 0.7)";
-            ctx!.fillRect(vx - 22, vy - 2, 44, 4);
             ctx!.restore();
           }
-
-          // 4. NEON CROWN: Golden 3D-styled glowing crown sitting right on top of the pet's head!
           if (hasCrown) {
             const cx = W * anchor.crownX + headSwayX;
             const cy = H * anchor.crownY + hopY - Math.sin(t * 4) * 2;
             ctx!.save();
             ctx!.translate(cx, cy);
-            ctx!.rotate(headSwayX * 0.015);
-            ctx!.shadowColor = "#FACC15";
-            ctx!.shadowBlur = 16;
             ctx!.fillStyle = "#FACC15";
-            ctx!.strokeStyle = "#FEF08A";
-            ctx!.lineWidth = 2;
             ctx!.beginPath();
             ctx!.moveTo(-24, 10);
             ctx!.lineTo(-20, -14);
@@ -505,39 +474,16 @@ export function LiveMeshPetAvatar({
             ctx!.lineTo(24, 10);
             ctx!.closePath();
             ctx!.fill();
-            ctx!.stroke();
-            // Emerald gem in crown center
-            ctx!.fillStyle = "#00FF88";
-            ctx!.beginPath();
-            ctx!.arc(0, 2, 4, 0, Math.PI * 2);
-            ctx!.fill();
             ctx!.restore();
           }
         }
       }
-
-      // Floating cyber motes & scanline
-      if (!isDead) {
-        for (const m of motes) {
-          m.y -= m.speed * 0.016 * (isExcited ? 2.6 : 1);
-          if (m.y < -10) {
-            m.y = H + 10;
-            m.x = Math.random() * W;
-          }
-          const mx = m.x + Math.sin(t * 2 + m.phase) * 6;
-          ctx!.beginPath();
-          ctx!.arc(mx, m.y, m.r, 0, Math.PI * 2);
-          ctx!.fillStyle = stage >= 3 ? "rgba(250,204,21,0.55)" : "rgba(0,255,136,0.5)";
-          ctx!.fill();
-        }
-      }
-
       animId = requestAnimationFrame(draw);
     }
 
     animId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(animId);
-  }, [hasGlb, spriteSrc, species, isDead, starving, stage, hasAura, hasCrown, hasVisor, hasHoodie]);
+  }, [hasGlb, spriteSrc, species, isDead, starving, hasAura, hasCrown, hasVisor, hasHoodie]);
 
   function handleTap() {
     if (isDead) return;
@@ -550,7 +496,7 @@ export function LiveMeshPetAvatar({
 
   return (
     <div
-      style={{ width: size, height: Math.round(size * 0.84) }}
+      style={{ width: "100%", maxWidth: size, height: size }}
       onClick={handleTap}
       role="button"
       tabIndex={0}
@@ -560,34 +506,27 @@ export function LiveMeshPetAvatar({
           handleTap();
         }
       }}
-      title={isDead ? "Cyber Pet Offline" : "Tap Cyber Pet untuk reaksi & suara unik!"}
+      title={isDead ? "Cyber Pet Offline" : "Drag untuk putar 360° · Tap untuk reaksi & suara unik!"}
       className={`relative mx-auto flex items-center justify-center select-none outline-none ${
-        isDead ? "opacity-75" : "cursor-pointer"
+        isDead ? "opacity-75" : "cursor-grab active:cursor-grabbing"
       }`}
     >
       <style>{`
         @keyframes meshSpark {
           0% { transform: translateY(0) scale(0.7); opacity: 1; }
-          100% { transform: translateY(-38px) scale(1.25); opacity: 0; }
-        }
-        @keyframes meshAura {
-          0%, 100% { opacity: 0.45; transform: scale(1); }
-          50% { opacity: 0.9; transform: scale(1.025); }
+          100% { transform: translateY(-42px) scale(1.3); opacity: 0; }
         }
       `}</style>
 
-      {hasAura && !isDead ? (
-        <div
-          style={{
-            animation: "meshAura 2.2s ease-in-out infinite",
-            boxShadow:
-              stage >= 3
-                ? "0 0 38px rgba(0,255,136,0.45), inset 0 0 18px rgba(0,255,136,0.22)"
-                : "0 0 24px rgba(0,255,136,0.3)",
-          }}
-          className="pointer-events-none absolute -inset-1 rounded-3xl border border-[#00FF88]/60"
-        />
-      ) : null}
+      {/* Subtle soft ambient spotlight behind pet — NO border box, NO circle ring! */}
+      <div
+        className="pointer-events-none absolute inset-4 rounded-full blur-3xl"
+        style={{
+          background: starving
+            ? "radial-gradient(circle, rgba(244,63,94,0.22) 0%, rgba(0,0,0,0) 70%)"
+            : "radial-gradient(circle, rgba(0,255,136,0.16) 0%, rgba(0,0,0,0) 70%)",
+        }}
+      />
 
       {burstKey > 0 && excited ? (
         <div key={burstKey} className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center gap-4">
@@ -595,7 +534,7 @@ export function LiveMeshPetAvatar({
             <span
               key={i}
               style={{ animation: `meshSpark 0.75s ease-out ${i * 0.08}s forwards` }}
-              className="text-lg"
+              className="text-xl"
             >
               {sym}
             </span>
@@ -603,49 +542,29 @@ export function LiveMeshPetAvatar({
         </div>
       ) : null}
 
-      <div
-        className={`relative h-full w-full overflow-hidden rounded-3xl border-2 bg-[#040D09] ${
-          isDead
-            ? "border-white/20"
-            : starving
-              ? "border-rose-500 shadow-[0_0_26px_rgba(244,63,94,0.45)]"
-              : stage >= 3
-                ? "border-[#00FF88] shadow-[0_0_32px_rgba(0,255,136,0.35)]"
-                : "border-[#00FF88]/50"
-        }`}
-      >
+      <div className="relative h-full w-full">
         {hasGlb ? (
           <div ref={glbMountRef} className="h-full w-full touch-none" />
         ) : (
-          <canvas ref={canvasRef} width={320} height={268} className="block h-full w-full" />
+          <canvas ref={canvasRef} width={320} height={320} className="block h-full w-full" />
         )}
 
         {!isDead ? (
-          <span className="pointer-events-none absolute bottom-2.5 left-2.5 rounded-full border border-[#00FF88]/35 bg-black/70 px-2.5 py-0.5 font-mono text-[9px] text-[#00FF88] backdrop-blur-sm">
-            {hasGlb ? "🔄 3D Model · Drag 360°" : excited ? "💚 Happy!" : "👆 Tap Pet"}
+          <span className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/45 px-2.5 py-0.5 font-mono text-[9px] text-[#A7F3D0]/80 backdrop-blur-sm">
+            {hasGlb ? "🔄 Drag 360° · Tap Pet" : excited ? "💚 Happy!" : "👆 Tap Pet"}
           </span>
         ) : null}
 
-        <span
-          className={`pointer-events-none absolute bottom-2.5 right-2.5 rounded-md border px-2 py-0.5 font-mono text-[9px] font-black backdrop-blur-sm ${
-            stage >= 3
-              ? "border-amber-300/60 bg-amber-500/25 text-amber-200"
-              : "border-[#00FF88]/45 bg-black/75 text-[#00FF88]"
-          }`}
-        >
-          {stage >= 3 ? "APEX" : `EVO ${stage}`}
-        </span>
-
         {starving ? (
-          <span className="pointer-events-none absolute right-2.5 top-2.5 animate-pulse rounded-md border border-rose-400 bg-rose-600/90 px-2 py-0.5 font-mono text-[9px] font-black text-white">
+          <span className="pointer-events-none absolute right-2 top-2 animate-pulse rounded-md border border-rose-400 bg-rose-600/90 px-2 py-0.5 font-mono text-[9px] font-black text-white">
             🍖 LAPAR!
           </span>
         ) : null}
 
         {isDead ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/65 backdrop-blur-[1px]">
-            <span className="text-4xl">💀</span>
-            <span className="mt-1 font-mono text-[11px] font-black uppercase tracking-widest text-rose-300">
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-5xl">💀</span>
+            <span className="mt-1 rounded-full bg-black/75 px-3 py-1 font-mono text-[11px] font-black uppercase tracking-widest text-rose-300">
               OFFLINE
             </span>
           </div>

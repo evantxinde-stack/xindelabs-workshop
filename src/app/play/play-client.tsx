@@ -531,7 +531,8 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
               <LiveMeshPetAvatar
                 species={evolutionModal.species}
                 stage={evolutionModal.stage}
-                size={240}
+                equippedAccessories={profile?.equippedAccessories || []}
+                size={290}
                 celebrating
                 muted={soundMuted}
               />
@@ -974,6 +975,7 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                 petName={profile.petName}
                 species={profile.species}
                 stage={stage.stage}
+                equippedAccessories={profile.equippedAccessories}
                 eventMultiplier={eventMult}
                 onFinish={(res) => handleGameFinish("cyber_dash", res)}
                 onCancel={() => setActiveGame(null)}
@@ -1002,9 +1004,9 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
 
             {/* TAB 1: RAWAT PET */}
             {tab === "pet" ? (
-              <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr]">
-                <div className="rounded-3xl border border-[#163020] bg-[#0A140E] p-6 text-center">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="grid items-center gap-6 lg:grid-cols-[1.08fr_1fr]">
+                <div className="flex flex-col items-center py-2 text-center">
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
                     <span className="rounded-full border border-[#00FF88]/30 bg-[#00FF88]/10 px-3 py-1 font-mono text-[10px] font-bold text-[#00FF88]">
                       EVO {stage.stage} · {stage.title}
                     </span>
@@ -1013,14 +1015,14 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                     </span>
                   </div>
 
-                  <div className="my-5">
+                  <div className="my-2 flex w-full justify-center">
                     <LiveMeshPetAvatar
                       species={profile.species}
                       stage={stage.stage}
                       equippedAccessories={profile.equippedAccessories}
                       hunger={profile.hunger}
                       isDead={profile.isDead}
-                      size={260}
+                      size={350}
                       celebrating={celebrating}
                       muted={soundMuted}
                     />
@@ -1318,23 +1320,49 @@ export default function XindePetClient({ initialConfig }: { initialConfig: Arcad
                 {/* 3C. Accessories */}
                 <section className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-lg font-bold text-white">🎨 Penampilan &amp; Aksesoris Pet</h2>
+                    <div>
+                      <h2 className="text-lg font-bold text-white">🎨 Penampilan &amp; Aksesoris 3D Pet</h2>
+                      <p className="font-mono text-[10px] text-[#00FF88]/80">
+                        Semua aksesoris langsung terpasang 3D di Pet &amp; ikut tampil di Cyber Dash 3D!
+                      </p>
+                    </div>
                     <span className="font-mono text-[10px] text-white/45">
                       ⚠️ Jika Pet meninggal, 1 aksesoris akan hilang!
                     </span>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {PET_ACCESSORY_CATALOG.map((acc) => {
                       const owned = profile.ownedAccessories.includes(acc.id);
                       const equipped = profile.equippedAccessories.includes(acc.id);
+                      const slotLabel =
+                        acc.slot === "head"
+                          ? "Kepala"
+                          : acc.slot === "eyes"
+                            ? "Mata"
+                            : acc.slot === "ears"
+                              ? "Telinga"
+                              : acc.slot === "back"
+                                ? "Punggung"
+                                : acc.slot === "outfit"
+                                  ? "Outfit"
+                                  : "Aura";
                       return (
                         <div
                           key={acc.id}
-                          className="flex flex-col justify-between rounded-2xl border border-[#163020] bg-[#0A140E] p-4"
+                          className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
+                            equipped
+                              ? "border-[#00FF88]/70 bg-[#071911]"
+                              : "border-[#163020] bg-[#0A140E]"
+                          }`}
                         >
                           <div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-2xl">{acc.icon}</span>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-2xl">{acc.icon}</span>
+                                <span className="rounded-md border border-[#00FF88]/30 bg-[#00FF88]/10 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[#00FF88]">
+                                  3D · {slotLabel}
+                                </span>
+                              </div>
                               <span className="font-mono text-xs font-bold text-amber-300">
                                 {owned ? "Dimiliki" : `🪙 ${acc.cost}`}
                               </span>
