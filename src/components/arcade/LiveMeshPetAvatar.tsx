@@ -151,27 +151,27 @@ export function LiveMeshPetAvatar({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.96;
+    renderer.toneMappingExposure = 0.94;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    // Realistic Studio IBL Environment Map (crisp ceramic clearcoat & metallic reflections!)
+    // Realistic Studio IBL Environment Map (sculptural painted-metal robot shading!)
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envRT = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envRT.texture;
     roomEnv.dispose();
 
-    // Clean Pure-White Studio 3-Point Lighting (NO alien green tint staining white legs/armor!)
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x1e293b, 0.78));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
-    keyLight.position.set(3.8, 5.8, 4.2);
+    // Industrial Product-Render Studio Lighting (crisp 3D contours, ZERO blown-out flat white!)
+    scene.add(new THREE.HemisphereLight(0xe2e8f0, 0x0f172a, 0.44));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.38);
+    keyLight.position.set(4.2, 5.6, 2.8);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0xf1f5f9, 0.58);
-    fillLight.position.set(-4.2, 2.5, 3.2);
+    const fillLight = new THREE.DirectionalLight(0x94a3b8, 0.34);
+    fillLight.position.set(-4.5, 1.8, 2.4);
     scene.add(fillLight);
-    const rimLight = new THREE.DirectionalLight(0xe2e8f0, 0.62);
-    rimLight.position.set(-2.0, 2.8, -4.6);
+    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.88);
+    rimLight.position.set(-2.0, 3.0, -4.5);
     scene.add(rimLight);
 
     const IDLE_34_YAW = 0.56; // Heroic 3/4 default pose!

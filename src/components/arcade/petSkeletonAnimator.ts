@@ -43,15 +43,68 @@ export function extractPetRig(model: THREE.Object3D): PetRig {
   };
 }
 
-// Curated SOLID machine armor palettes per species/stage (Pearl-White Ceramic vs Brushed Titanium Steel)
+// Curated SOLID industrial mecha palettes (calibrated for ACES Filmic so white armor has sculptural 3D form!)
 const LIGHT_CERAMIC_SPECIES = new Set<PetSpecies>(["kelinci", "kuda", "kambing", "anjing", "babi"]);
 
 function getSolidArmorColor(species?: PetSpecies, stage?: number): [number, number, number] {
-  if (!species) return [236, 242, 246];
+  if (!species) return [216, 226, 236];
   if (LIGHT_CERAMIC_SPECIES.has(species) || (species === "tikus" && (stage ?? 1) === 1)) {
-    return [238, 243, 248]; // Crisp Solid Pearl-White Mecha Ceramic (#EEF3F8)
+    return [218, 228, 238]; // Sleek Ceramic-Titanium Pearl (#DAE4EE — never clips to flat white!)
   }
-  return [148, 163, 178]; // Crisp Solid Brushed Titanium-Steel (#94A3B8)
+  return [136, 152, 168]; // Sleek Brushed Titanium-Steel (#8898A8)
+}
+
+/**
+ * Connected-component area filter on a 512x512 binary mask:
+ * Permanently deletes tiny isolated cow-spot blotches & shadow speckles (< minArea px)
+ * while keeping real mechanical joints, eye masks, and LED panels 100% crisp & intact!
+ */
+function removeSmallBlobs(mask: Uint8Array, w: number, h: number, minArea: number): Uint8Array {
+  const total = w * h;
+  const visited = new Uint8Array(total);
+  const out = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  const comp = new Int32Array(total);
+
+  for (let start = 0; start < total; start++) {
+    if (mask[start] < 128 || visited[start]) continue;
+    let qHead = 0;
+    let qTail = 0;
+    let cLen = 0;
+    queue[qTail++] = start;
+    visited[start] = 1;
+
+    while (qHead < qTail) {
+      const u = queue[qHead++];
+      comp[cLen++] = u;
+      const ux = u % w;
+      const uy = (u - ux) / w;
+
+      if (ux > 0) {
+        const v = u - 1;
+        if (mask[v] >= 128 && !visited[v]) { visited[v] = 1; queue[qTail++] = v; }
+      }
+      if (ux < w - 1) {
+        const v = u + 1;
+        if (mask[v] >= 128 && !visited[v]) { visited[v] = 1; queue[qTail++] = v; }
+      }
+      if (uy > 0) {
+        const v = u - w;
+        if (mask[v] >= 128 && !visited[v]) { visited[v] = 1; queue[qTail++] = v; }
+      }
+      if (uy < h - 1) {
+        const v = u + w;
+        if (mask[v] >= 128 && !visited[v]) { visited[v] = 1; queue[qTail++] = v; }
+      }
+    }
+
+    if (cLen >= minArea) {
+      for (let k = 0; k < cLen; k++) {
+        out[comp[k]] = 255;
+      }
+    }
+  }
+  return out;
 }
 
 /** Fast 1D separable box blur (2 passes approximates Gaussian cleanly in ~3ms at 512x512). */
@@ -208,7 +261,7 @@ function buildPolishedPetMaps(
   const neonRaw = new Uint8Array(total);
   const jointRaw = new Uint8Array(total);
 
-  // Strict thresholds: NO fake mint stains on white legs, NO muddy middle gray halo!
+  // Strict thresholds: ONLY true deep visor/joints (lum < 0.25) & true saturated emerald LEDs!
   for (let p = 0; p < total; p++) {
     const i = p * 4;
     const r = sm[i];
@@ -220,26 +273,27 @@ function buildPolishedPetMaps(
     const sat = mx > 0 ? (mx - mn) / mx : 0;
     const gExc = g - Math.max(r, b);
 
-    if (gExc > 32 && g > 120 && sat > 0.28) {
+    if (gExc > 34 && g > 125 && sat > 0.3) {
       neonRaw[p] = 255;
-    } else if (lum < 0.34) {
+    } else if (lum < 0.25) {
       jointRaw[p] = 255;
     }
   }
 
-  // Morphological Opening (erode->dilate) then Closing (dilate->erode) for razor-smooth component boundaries!
-  const cleanMask = (raw: Uint8Array) => {
+  // Morphological Opening + Closing + Connected-Component Blob Filter (deletes 100% of cow-spot blotches!)
+  const cleanMask = (raw: Uint8Array, minArea: number) => {
     const opened = morph1D(morph1D(raw, w, h, 2, false), w, h, 2, true);
     const closed = morph1D(morph1D(opened, w, h, 2, true), w, h, 2, false);
-    return blurMask(closed, w, h, 1); // crisp 1px vector anti-aliasing
+    const denoised = removeSmallBlobs(closed, w, h, minArea);
+    return blurMask(denoised, w, h, 1); // crisp 1px vector anti-aliasing
   };
 
-  const neonM = cleanMask(neonRaw);
-  const jointM = cleanMask(jointRaw);
+  const neonM = cleanMask(neonRaw, 140);
+  const jointM = cleanMask(jointRaw, 260);
 
   const [ar, ag, ab] = getSolidArmorColor(species, stage);
-  const jr = 24, jg = 34, jb = 44;     // Pure Solid Anodized Carbon-Steel Joints (#18222C)
-  const nr = 0, ng = 242, nb = 136;    // Pure Solid Cyber Emerald LED (#00F288)
+  const jr = 35, jg = 46, jb = 59;     // Sleek Anodized Gunmetal Frame (#232E3B — refined, not stark black!)
+  const nr = 0, ng = 200, nb = 107;    // Rich Saturated Cyber Emerald (#00C86B — won't bleach to white in ACES!)
 
   const emCanvas = makeCanvas();
   const rCanvas = makeCanvas();
@@ -261,7 +315,7 @@ function buildPolishedPetMaps(
     const nn = neonM[p] / 255;
     const i = p * 4;
 
-    // 100% Pure Solid 3-Material Composite (ZERO muddy blotches!)
+    // 100% Pure Solid 3-Material Machine Composite (ZERO cow-spots, ZERO smudges!)
     let r = ar * (1 - jn) + jr * jn;
     let g = ag * (1 - jn) + jg * jn;
     let b = ab * (1 - jn) + jb * jn;
@@ -275,23 +329,23 @@ function buildPolishedPetMaps(
     outA[i + 2] = Math.round(b);
     outA[i + 3] = 255;
 
-    // Selective Emissive: ONLY Neon LEDs glow cleanly!
-    outE[i] = Math.round(nr * nn * 0.25);
-    outE[i + 1] = Math.round(ng * nn);
-    outE[i + 2] = Math.round(nb * nn);
+    // Controlled Vivid Emerald Emissive (glows rich vibrant green without ACES white-bleaching!)
+    outE[i] = 0;
+    outE[i + 1] = Math.round(215 * nn);
+    outE[i + 2] = Math.round(112 * nn);
     outE[i + 3] = 255;
 
-    // Real Material Separation:
-    // - Armor Plate = sleek satin painted robot metal (roughness 0.36, metalness 0.22)
-    // - Dark Joint  = matte dark carbon-steel frame   (roughness 0.72, metalness 0.42)
-    // - Neon LED    = glossy illuminated glass strip  (roughness 0.18, metalness 0.08)
-    let rough = 0.36 * (1 - jn) + 0.72 * jn;
-    rough = rough * (1 - nn) + 0.18 * nn;
+    // Industrial Machine PBR Separation:
+    // - Armor Plate = sleek painted ceramic-metal (roughness 0.34, metalness 0.32)
+    // - Dark Joint  = matte anodized gunmetal     (roughness 0.58, metalness 0.48)
+    // - Neon LED    = glossy emerald glass        (roughness 0.16, metalness 0.08)
+    let rough = 0.34 * (1 - jn) + 0.58 * jn;
+    rough = rough * (1 - nn) + 0.16 * nn;
     const roughByte = Math.round(rough * 255);
     outR[i] = outR[i + 1] = outR[i + 2] = roughByte;
     outR[i + 3] = 255;
 
-    let metal = 0.22 * (1 - jn) + 0.42 * jn;
+    let metal = 0.32 * (1 - jn) + 0.48 * jn;
     metal = metal * (1 - nn) + 0.08 * nn;
     const metalByte = Math.round(metal * 255);
     outM[i] = outM[i + 1] = outM[i + 2] = metalByte;
@@ -325,8 +379,8 @@ function buildPolishedPetMaps(
 }
 
 /**
- * Upgrades Hunyuan3D-2 models into 100% SOLID, crisp 3-material Cyber Mecha robots
- * (distinct satin armor plates, matte carbon joints, and glowing neon LED cores — zero blotches!).
+ * Upgrades Hunyuan3D-2 models into 100% SOLID, cow-spot-free 3-material Cyber Mecha robots
+ * (sleek ceramic-metal armor, anodized gunmetal joints, and rich vivid neon emerald LEDs!).
  */
 export function enhancePetPBRMaterials(
   model: THREE.Object3D,
@@ -351,12 +405,12 @@ export function enhancePetPBRMaterials(
         map: polished ? polished.albedoMap : mat.map,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: polished ? polished.emissiveMap : null,
-        emissiveIntensity: polished ? 1.4 : 0,
-        roughness: polished ? 1.0 : 0.42,
+        emissiveIntensity: polished ? 0.55 : 0,
+        roughness: polished ? 1.0 : 0.38,
         roughnessMap: polished ? polished.roughnessMap : null,
-        metalness: polished ? 1.0 : 0.22,
+        metalness: polished ? 1.0 : 0.3,
         metalnessMap: polished ? polished.metalnessMap : null,
-        envMapIntensity: 0.65,
+        envMapIntensity: 0.82,
         side: mat.side,
       });
 
