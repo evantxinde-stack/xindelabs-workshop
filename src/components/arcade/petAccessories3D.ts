@@ -697,52 +697,53 @@ export function buildPetAccessories3D({
     });
   }
 
-  // 6. MATRIX AURA 3D — Closely proportioned to pet's real 3D extent!
+  // 6. MATRIX AURA 3D — Clean orbital rings around torso/waist (never blocks face or clips canvas!)
   if (hasAura) {
     const auraGroup = new THREE.Group();
-    const auraR = THREE.MathUtils.clamp(Math.max(a.bw, a.bh, a.bd) * 0.56, 0.85, 1.25);
+    const auraR = THREE.MathUtils.clamp(Math.max(a.bw, a.bd) * 0.62, 0.72, 0.96);
 
     const ring1 = new THREE.Mesh(
-      new THREE.TorusGeometry(auraR, 0.018, 10, 56),
+      new THREE.TorusGeometry(auraR, 0.016, 10, 56),
       new THREE.MeshBasicMaterial({ color: 0x00f080, transparent: true, opacity: 0.72 }),
     );
-    ring1.rotation.x = Math.PI * 0.38;
+    ring1.rotation.x = Math.PI * 0.48;
     auraGroup.add(ring1);
 
     const ring2 = new THREE.Mesh(
-      new THREE.TorusGeometry(auraR * 0.86, 0.014, 10, 48),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.56 }),
+      new THREE.TorusGeometry(auraR * 0.88, 0.012, 10, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.52 }),
     );
-    ring2.rotation.x = -Math.PI * 0.34;
-    ring2.rotation.y = Math.PI * 0.25;
+    ring2.rotation.x = Math.PI * 0.42;
+    ring2.rotation.y = Math.PI * 0.22;
     auraGroup.add(ring2);
 
     const shards: Array<{ mesh: THREE.Mesh; radius: number; speed: number; phase: number; yOff: number }> = [];
-    const shardGeo = new THREE.OctahedronGeometry(0.048, 0);
-    for (let i = 0; i < 12; i++) {
+    const shardGeo = new THREE.OctahedronGeometry(0.04, 0);
+    for (let i = 0; i < 10; i++) {
       const mat = i % 3 === 0 ? goldMat : neonGreenMat;
       const m = new THREE.Mesh(shardGeo, mat);
-      const radius = auraR * (0.82 + (i % 3) * 0.12);
-      const phase = (i / 12) * Math.PI * 2;
-      const yOff = ((i % 5) - 2) * 0.18;
+      const radius = auraR * (0.86 + (i % 3) * 0.1);
+      const phase = (i / 10) * Math.PI * 2;
+      const yOff = ((i % 5) - 2) * 0.14;
       auraGroup.add(m);
       shards.push({ mesh: m, radius, speed: 0.9 + (i % 3) * 0.35, phase, yOff });
     }
 
-    auraGroup.position.set(a.cx, a.minY + a.bh * 0.5, a.cz);
+    // Center slightly below mid-body so rings frame torso/feet heroically without slicing face!
+    auraGroup.position.set(a.cx, a.minY + a.bh * 0.38, a.cz);
     root.add(auraGroup);
 
     updaters.push((t, isExcited) => {
       const mult = isExcited ? 2.5 : 1.0;
       ring1.rotation.z = t * 0.85 * mult;
-      ring1.rotation.y = t * 0.45 * mult;
+      ring1.rotation.y = t * 0.35 * mult;
       ring2.rotation.z = -t * 1.05 * mult;
-      ring2.rotation.x = -Math.PI * 0.34 + Math.sin(t * 1.4) * 0.2;
+      ring2.rotation.x = Math.PI * 0.42 + Math.sin(t * 1.4) * 0.1;
       for (const s of shards) {
         const ang = t * s.speed * mult + s.phase;
         s.mesh.position.set(
           Math.cos(ang) * s.radius,
-          s.yOff + Math.sin(t * 2.5 + s.phase) * 0.12,
+          s.yOff + Math.sin(t * 2.5 + s.phase) * 0.1,
           Math.sin(ang) * s.radius,
         );
         s.mesh.rotation.y = t * 3 + s.phase;

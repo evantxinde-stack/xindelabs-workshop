@@ -142,8 +142,8 @@ export function LiveMeshPetAvatar({
     scene.background = null; // 100% transparent — no dark box frame!
 
     const camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 100);
-    camera.position.set(0, 1.28, 3.35);
-    camera.lookAt(0, 0.96, 0);
+    camera.position.set(0, 1.24, 3.85);
+    camera.lookAt(0, 1.0, 0);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     renderer.setClearColor(0x000000, 0);
@@ -192,7 +192,7 @@ export function LiveMeshPetAvatar({
       (gltf) => {
         if (cancelled) return;
         const model = gltf.scene;
-        enhancePetPBRMaterials(model, maxAniso);
+        enhancePetPBRMaterials(model, maxAniso, species, safeStage);
         const rawBox = new THREE.Box3().setFromObject(model);
         const sz = rawBox.getSize(new THREE.Vector3());
         const maxDim = Math.max(sz.x, sz.y, sz.z) || 1;

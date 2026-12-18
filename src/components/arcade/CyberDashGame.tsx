@@ -212,7 +212,7 @@ export function CyberDashGame({
       glbPath,
       (gltf) => {
         const m = gltf.scene;
-        enhancePetPBRMaterials(m, maxAniso);
+        enhancePetPBRMaterials(m, maxAniso, species, safeStg);
         const box = new THREE.Box3().setFromObject(m);
         const sz = box.getSize(new THREE.Vector3());
         const scale = 1.85 / (Math.max(sz.x, sz.y, sz.z) || 1);
