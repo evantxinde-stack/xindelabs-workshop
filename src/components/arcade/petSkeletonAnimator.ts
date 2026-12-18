@@ -278,47 +278,54 @@ function buildPolishedPetMaps(
   aCtx.drawImage(img as CanvasImageSource, 0, 0, w, h);
 
   const srcData = aCtx.getImageData(0, 0, w, h);
-  // Heavy 2-pass pre-smooth turns jagged airbrush edges into clean curved contours
-  const sm1 = boxBlurRGB(srcData.data, w, h, 4);
-  const sm = boxBlurRGB(sm1, w, h, 3);
+  // Dual-Resolution Pre-Smooth:
+  // - Light (r=1) for NEON so small glowing eyes inside black eye-masks are NEVER eroded away!
+  // - Heavy (r=4+3) for JOINTS so side armor seams & eye-mask edges become silky-smooth vector curves!
+  const smNeon = boxBlurRGB(srcData.data, w, h, 1);
+  const smJoint = boxBlurRGB(boxBlurRGB(srcData.data, w, h, 4), w, h, 3);
 
   const total = w * h;
   const neonRaw = new Uint8Array(total);
   const jointRaw = new Uint8Array(total);
 
-  // Strict thresholds: ONLY true deep visor/joints (lum < 0.24) & true saturated emerald LEDs!
   for (let p = 0; p < total; p++) {
     const i = p * 4;
-    const r = sm[i];
-    const g = sm[i + 1];
-    const b = sm[i + 2];
-    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    const mx = Math.max(r, g, b);
-    const mn = Math.min(r, g, b);
-    const sat = mx > 0 ? (mx - mn) / mx : 0;
-    const gExc = g - Math.max(r, b);
-
-    if (gExc > 32 && g > 118 && sat > 0.28) {
+    // 1. Eye- & ear-preserving Neon Emerald detection (from crisp r=1 image!)
+    const nr0 = smNeon[i];
+    const ng0 = smNeon[i + 1];
+    const nb0 = smNeon[i + 2];
+    const nMx = Math.max(nr0, ng0, nb0);
+    const nMn = Math.min(nr0, ng0, nb0);
+    const nSat = nMx > 0 ? (nMx - nMn) / nMx : 0;
+    const nGExc = ng0 - Math.max(nr0, nb0);
+    if ((nGExc > 26 && ng0 > 92 && nSat > 0.25) || (nGExc > 18 && ng0 > 68 && nSat > 0.34)) {
       neonRaw[p] = 255;
-    } else if (lum < 0.24) {
+    }
+
+    // 2. Deep mechanical joint / eye-mask detection (from smooth r=4+3 image, tight lum < 0.21!)
+    const jr0 = smJoint[i];
+    const jg0 = smJoint[i + 1];
+    const jb0 = smJoint[i + 2];
+    const lumJ = (0.299 * jr0 + 0.587 * jg0 + 0.114 * jb0) / 255;
+    if (lumJ < 0.21) {
       jointRaw[p] = 255;
     }
   }
 
-  // Opening + Closing + Blob Delete + Vector-Curve Smoothstep -> silky-smooth CAD-molded edges!
-  const cleanMask = (raw: Uint8Array, minArea: number, curveR: number) => {
-    const opened = morph1D(morph1D(raw, w, h, 2, false), w, h, 2, true);
-    const closed = morph1D(morph1D(opened, w, h, 3, true), w, h, 3, false);
-    const denoised = removeSmallBlobs(closed, w, h, minArea);
-    return vectorSmoothMask(denoised, w, h, curveR);
-  };
+  // Neon: gentle closing only (NO heavy erosion that deletes small eyes!), minArea=45, crisp vector smooth r=2
+  const neonClosed = morph1D(morph1D(neonRaw, w, h, 1, true), w, h, 1, false);
+  const neonClean = removeSmallBlobs(neonClosed, w, h, 45);
+  const neonM = vectorSmoothMask(neonClean, w, h, 2);
 
-  const neonM = cleanMask(neonRaw, 220, 4);
-  const jointM = cleanMask(jointRaw, 460, 5);
+  // Joints: opening + closing + strict minArea=560 (erases ear rim black streaks & ankle/armpit specks!) + smooth r=5
+  const jOpened = morph1D(morph1D(jointRaw, w, h, 2, false), w, h, 2, true);
+  const jClosed = morph1D(morph1D(jOpened, w, h, 3, true), w, h, 3, false);
+  const jClean = removeSmallBlobs(jClosed, w, h, 560);
+  const jointM = vectorSmoothMask(jClean, w, h, 5);
 
   const [ar, ag, ab] = getSolidArmorColor(species, stage);
-  const jr = 30, jg = 41, jb = 54;     // Crisp Solid Anodized Gunmetal (#1E2936)
-  const nr = 0, ng = 152, nb = 68;     // Deep Rich Cyber Emerald (#009844 — rich vivid green under ACES!)
+  const jr = 37, jg = 50, jb = 64;     // Refined Solid Slate-Gunmetal Hardware (#253240)
+  const nr = 0, ng = 164, nb = 74;     // Rich Vivid Cyber Emerald (#00A44A — crisp solid green under ACES!)
 
   const emCanvas = makeCanvas();
   const rCanvas = makeCanvas();
