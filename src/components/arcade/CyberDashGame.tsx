@@ -301,14 +301,18 @@ export function CyberDashGame({
         petSprite.visible = false;
 
         if (equippedAccessories.length > 0) {
-          m.updateMatrixWorld(true);
+          const savedRot = glbHolder.rotation.y;
+          glbHolder.rotation.y = 0;
+          glbHolder.updateMatrixWorld(true);
           const normBox = new THREE.Box3().setFromObject(m);
           accHandle = buildPetAccessories3D({
             equippedIds: equippedAccessories,
             bounds: normBox,
             species,
+            model: m,
           });
           glbHolder.add(accHandle.group);
+          glbHolder.rotation.y = savedRot;
         }
       },
       undefined,

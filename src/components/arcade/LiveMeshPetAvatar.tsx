@@ -74,6 +74,7 @@ export function LiveMeshPetAvatar({
 
   // Refs for instant 0ms accessory swapping without reloading the .glb model!
   const rootGroupRef = useRef<THREE.Group | null>(null);
+  const loadedModelRef = useRef<THREE.Object3D | null>(null);
   const modelBoundsRef = useRef<THREE.Box3 | null>(null);
   const accHandleRef = useRef<PetAccessories3DHandle | null>(null);
   const equippedRef = useRef<string[]>(equippedAccessories);
@@ -115,6 +116,7 @@ export function LiveMeshPetAvatar({
       equippedIds: equippedRef.current,
       bounds,
       species: speciesRef.current,
+      model: loadedModelRef.current,
     });
     rootGroup.add(handle.group);
     accHandleRef.current = handle;
@@ -201,11 +203,15 @@ export function LiveMeshPetAvatar({
         model.position.set(-center.x * scale, -rawBox.min.y * scale, -center.z * scale);
         rootGroup.add(model);
 
-        // Compute normalized local bounds inside rootGroup and attach real 3D PBR accessories!
-        model.updateMatrixWorld(true);
+        // Compute normalized local bounds (BEFORE parent rotation affects world matrix!)
+        const savedRotY = rootGroup.rotation.y;
+        rootGroup.rotation.y = 0;
+        rootGroup.updateMatrixWorld(true);
         const normBox = new THREE.Box3().setFromObject(model);
+        loadedModelRef.current = model;
         modelBoundsRef.current = normBox;
         syncAccessoriesOnStage();
+        rootGroup.rotation.y = savedRotY;
 
         if (gltf.animations && gltf.animations.length > 0) {
           mixer = new THREE.AnimationMixer(model);
@@ -326,6 +332,7 @@ export function LiveMeshPetAvatar({
         accHandleRef.current = null;
       }
       rootGroupRef.current = null;
+      loadedModelRef.current = null;
       modelBoundsRef.current = null;
       envRT.dispose();
       pmrem.dispose();
