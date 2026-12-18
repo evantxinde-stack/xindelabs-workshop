@@ -42,6 +42,36 @@ export function extractPetRig(model: THREE.Object3D): PetRig {
   };
 }
 
+/**
+ * Fixes glTF 2.0 missing `metallicFactor` (which defaults to 1.0 pure black metal in Three.js!)
+ * and upgrades Hunyuan3D-2 painted textures into crisp, realistic satin bio-mech PBR materials.
+ */
+export function enhancePetPBRMaterials(model: THREE.Object3D, maxAnisotropy = 4) {
+  model.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const rawMat of mats) {
+      const mat = rawMat as THREE.MeshStandardMaterial;
+      if (!mat.isMeshStandardMaterial) continue;
+      // Fix glTF omitted metallicFactor (1.0 -> 0.16 painted ceramic-metal) & chalky roughness (0.90 -> 0.44 satin)
+      mat.metalness = 0.16;
+      mat.roughness = 0.44;
+      mat.envMapIntensity = 0.85;
+      if (mat.map) {
+        mat.map.colorSpace = THREE.SRGBColorSpace;
+        mat.map.anisotropy = Math.max(1, maxAnisotropy);
+        mat.map.needsUpdate = true;
+        // Subtle self-illumination lift so white armor & neon emerald cores look crisp, not muddy
+        mat.emissiveMap = mat.map;
+        mat.emissive = new THREE.Color(0xffffff);
+        mat.emissiveIntensity = 0.12;
+      }
+      mat.needsUpdate = true;
+    }
+  });
+}
+
 function setBoneRot(
   rig: PetRig,
   name: string,

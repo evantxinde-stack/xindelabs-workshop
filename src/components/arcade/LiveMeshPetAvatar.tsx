@@ -3,10 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playPetVoice } from "@/lib/pet-sounds";
 import { buildPetAccessories3D, type PetAccessories3DHandle } from "@/components/arcade/petAccessories3D";
-import { animatePetRigIdle, extractPetRig, type PetRig } from "@/components/arcade/petSkeletonAnimator";
+import {
+  animatePetRigIdle,
+  enhancePetPBRMaterials,
+  extractPetRig,
+  type PetRig,
+} from "@/components/arcade/petSkeletonAnimator";
 
 /**
  * Calibrated 2D fallback anchor points (used only if a .glb fails to load).
@@ -61,6 +67,7 @@ export function LiveMeshPetAvatar({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glbMountRef = useRef<HTMLDivElement>(null);
   const excitedUntilRef = useRef(0);
+  const didDragRef = useRef(false);
   const [excited, setExcited] = useState(false);
   const [burstKey, setBurstKey] = useState(0);
   const [hasGlb, setHasGlb] = useState(true);
@@ -140,30 +147,42 @@ export function LiveMeshPetAvatar({
     renderer.setClearColor(0x000000, 0);
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.28;
+    renderer.toneMappingExposure = 1.06;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    // 3-point futuristic studio lighting (no pedestal ring!)
-    scene.add(new THREE.HemisphereLight(0xeafff2, 0x0b1f16, 1.45));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.75);
-    keyLight.position.set(4, 6, 5);
+    // Realistic Studio IBL Environment Map (prevents dark/muddy metal reflections!)
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    roomEnv.dispose();
+
+    // Neutral White 3-Point Studio Lighting + subtle rear cyber emerald rim (no green wash on face!)
+    scene.add(new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.95));
+    const keyLight = new THREE.DirectionalLight(0xfffdf8, 1.85);
+    keyLight.position.set(3.5, 5.5, 4.8);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x88ffbb, 0.9);
-    fillLight.position.set(-4, 3, 4);
+    const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.72);
+    fillLight.position.set(-4, 2.6, 3.6);
     scene.add(fillLight);
-    const rimLight = new THREE.PointLight(0x00ff88, 3.0, 14);
-    rimLight.position.set(-2.4, 2.8, -2.6);
+    const rimLight = new THREE.DirectionalLight(0x34d399, 0.85);
+    rimLight.position.set(-2.2, 2.6, -4.5);
     scene.add(rimLight);
 
+    const IDLE_34_YAW = 0.56; // Heroic 3/4 default pose!
+    const FRONT_YAW = 0.0; // Facing straight front when tapped!
     const rootGroup = new THREE.Group();
+    rootGroup.rotation.y = IDLE_34_YAW;
     scene.add(rootGroup);
     rootGroupRef.current = rootGroup;
     modelBoundsRef.current = null;
 
     let mixer: THREE.AnimationMixer | null = null;
     let petRig: PetRig | null = null;
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
     const loader = new GLTFLoader();
     loader.load(
@@ -171,6 +190,7 @@ export function LiveMeshPetAvatar({
       (gltf) => {
         if (cancelled) return;
         const model = gltf.scene;
+        enhancePetPBRMaterials(model, maxAniso);
         const rawBox = new THREE.Box3().setFromObject(model);
         const sz = rawBox.getSize(new THREE.Vector3());
         const maxDim = Math.max(sz.x, sz.y, sz.z) || 1;
@@ -211,17 +231,28 @@ export function LiveMeshPetAvatar({
     };
     window.addEventListener("resize", onResize);
 
-    // Drag to rotate 360°
+    // Drag to rotate 360° (holds angle briefly, then eases smoothly back to 3/4; tap turns FRONT!)
     let dragging = false;
+    let downX = 0;
     let lastX = 0;
+    let manualHoldUntil = 0;
     const domEl = renderer.domElement;
     const onDown = (e: PointerEvent) => {
       dragging = true;
+      downX = e.clientX;
       lastX = e.clientX;
+      didDragRef.current = false;
     };
     const onMove = (e: PointerEvent) => {
       if (!dragging) return;
-      rootGroup.rotation.y += (e.clientX - lastX) * 0.012;
+      const dx = e.clientX - lastX;
+      if (Math.abs(e.clientX - downX) > 6) {
+        didDragRef.current = true;
+      }
+      if (Math.abs(dx) > 1) {
+        rootGroup.rotation.y += dx * 0.012;
+        manualHoldUntil = performance.now() + 2600;
+      }
       lastX = e.clientX;
     };
     const onUp = () => {
@@ -249,20 +280,33 @@ export function LiveMeshPetAvatar({
         accHandleRef.current.update(t, isExcited, petRig);
       }
 
-      if (!dragging && !isDead) rootGroup.rotation.y += dt * 0.42;
+      // Smooth yaw orientation: Idle = 3/4 heroic view, Tapped = FRONT view facing user!
+      if (!dragging && !isDead) {
+        if (isExcited) {
+          manualHoldUntil = 0;
+          const targetYaw = FRONT_YAW;
+          const diff = Math.atan2(Math.sin(targetYaw - rootGroup.rotation.y), Math.cos(targetYaw - rootGroup.rotation.y));
+          rootGroup.rotation.y += diff * Math.min(1, dt * 10);
+        } else if (ts > manualHoldUntil) {
+          const targetYaw = IDLE_34_YAW + Math.sin(t * 1.1) * 0.05;
+          const diff = Math.atan2(Math.sin(targetYaw - rootGroup.rotation.y), Math.cos(targetYaw - rootGroup.rotation.y));
+          rootGroup.rotation.y += diff * Math.min(1, dt * 4.5);
+        }
+      }
+
       if (isDead) {
         rootGroup.position.y = 0;
         rootGroup.scale.set(1, 1, 1);
       } else if (isExcited) {
-        const hop = Math.abs(Math.sin(t * 13));
-        rootGroup.position.y = hop * 0.42;
-        rootGroup.scale.set(1 - hop * 0.08, 1 + hop * 0.12, 1 - hop * 0.08);
-        rootGroup.rotation.z = Math.sin(t * 22) * 0.1;
+        const hop = Math.abs(Math.sin(t * 11));
+        rootGroup.position.y = hop * 0.34;
+        rootGroup.scale.set(1 - hop * 0.06, 1 + hop * 0.09, 1 - hop * 0.06);
+        rootGroup.rotation.z = Math.sin(t * 18) * 0.07;
       } else {
         const breath = Math.sin(t * 2.5);
-        rootGroup.position.y = breath * 0.045;
-        rootGroup.scale.set(1 + breath * 0.018, 1 - breath * 0.016, 1 + breath * 0.018);
-        rootGroup.rotation.z = Math.sin(t * 1.3) * 0.022;
+        rootGroup.position.y = breath * 0.04;
+        rootGroup.scale.set(1 + breath * 0.016, 1 - breath * 0.014, 1 + breath * 0.016);
+        rootGroup.rotation.z = Math.sin(t * 1.3) * 0.018;
       }
 
       renderer.render(scene, camera);
@@ -283,6 +327,8 @@ export function LiveMeshPetAvatar({
       }
       rootGroupRef.current = null;
       modelBoundsRef.current = null;
+      envRT.dispose();
+      pmrem.dispose();
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -443,11 +489,15 @@ export function LiveMeshPetAvatar({
 
   function handleTap() {
     if (isDead) return;
+    if (didDragRef.current) {
+      didDragRef.current = false;
+      return;
+    }
     playPetVoice(species, muted);
-    excitedUntilRef.current = performance.now() + 950;
+    excitedUntilRef.current = performance.now() + 2200;
     setExcited(true);
     setBurstKey((k) => k + 1);
-    setTimeout(() => setExcited(false), 950);
+    setTimeout(() => setExcited(false), 2200);
   }
 
   return (

@@ -3,10 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playGameSound } from "@/components/CelebrationOverlay";
 import { buildPetAccessories3D, type PetAccessories3DHandle } from "@/components/arcade/petAccessories3D";
-import { animatePetRigRun, extractPetRig, type PetRig } from "@/components/arcade/petSkeletonAnimator";
+import {
+  animatePetRigRun,
+  enhancePetPBRMaterials,
+  extractPetRig,
+  type PetRig,
+} from "@/components/arcade/petSkeletonAnimator";
 
 type EntityKind = "coin" | "shield" | "low_barrier" | "laser_gate" | "cyber_train";
 
@@ -79,17 +85,27 @@ export function CyberDashGame({
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    // 2. Cyber Neon Lighting
-    const ambient = new THREE.AmbientLight(0x88ffbb, 0.85);
-    scene.add(ambient);
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
-    dirLight.position.set(6, 14, 8);
+    // Studio IBL Reflections so pet armor colors stay realistic & vivid on the highway
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    roomEnv.dispose();
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+    // 2. Balanced Neutral Studio + Cyber Rim Lighting
+    scene.add(new THREE.HemisphereLight(0xf8fafc, 0x0f172a, 1.0));
+    const dirLight = new THREE.DirectionalLight(0xfffdf8, 1.75);
+    dirLight.position.set(6, 14, 10);
     scene.add(dirLight);
-    const neonLight = new THREE.PointLight(0x00ff88, 3.2, 26);
-    neonLight.position.set(0, 3.2, 2);
+    const neonLight = new THREE.PointLight(0x34d399, 1.6, 26);
+    neonLight.position.set(0, 3.2, -3);
     scene.add(neonLight);
 
     // 3. 3D Cyber Highway + Glowing Lane Rails
@@ -196,6 +212,7 @@ export function CyberDashGame({
       glbPath,
       (gltf) => {
         const m = gltf.scene;
+        enhancePetPBRMaterials(m, maxAniso);
         const box = new THREE.Box3().setFromObject(m);
         const sz = box.getSize(new THREE.Vector3());
         const scale = 1.85 / (Math.max(sz.x, sz.y, sz.z) || 1);
@@ -768,6 +785,8 @@ export function CyberDashGame({
         accHandle.dispose();
         accHandle = null;
       }
+      envRT.dispose();
+      pmrem.dispose();
       renderer.dispose();
     };
   }, [phase, species, stage, equippedAccessories, onFinish]);
