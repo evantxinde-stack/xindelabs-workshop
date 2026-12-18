@@ -6,6 +6,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playPetVoice } from "@/lib/pet-sounds";
 import { buildPetAccessories3D, type PetAccessories3DHandle } from "@/components/arcade/petAccessories3D";
+import { animatePetRigIdle, extractPetRig, type PetRig } from "@/components/arcade/petSkeletonAnimator";
 
 /**
  * Calibrated 2D fallback anchor points (used only if a .glb fails to load).
@@ -162,7 +163,7 @@ export function LiveMeshPetAvatar({
     modelBoundsRef.current = null;
 
     let mixer: THREE.AnimationMixer | null = null;
-    const riggedBones: { bone: THREE.Bone; restRot: THREE.Euler; role: "head" | "ear" | "tail" | "limb" | "body"; idx: number }[] = [];
+    let petRig: PetRig | null = null;
 
     const loader = new GLTFLoader();
     loader.load(
@@ -190,35 +191,7 @@ export function LiveMeshPetAvatar({
           mixer = new THREE.AnimationMixer(model);
           mixer.clipAction(gltf.animations[0]).play();
         } else {
-          const allBones: { bone: THREE.Bone; worldPos: THREE.Vector3 }[] = [];
-          model.traverse((obj) => {
-            if ((obj as THREE.Bone).isBone) {
-              const wp = new THREE.Vector3();
-              obj.getWorldPosition(wp);
-              allBones.push({ bone: obj as THREE.Bone, worldPos: wp });
-            }
-          });
-          if (allBones.length > 0) {
-            let maxY = -Infinity;
-            let minY = Infinity;
-            let minZ = Infinity;
-            for (const b of allBones) {
-              if (b.worldPos.y > maxY) maxY = b.worldPos.y;
-              if (b.worldPos.y < minY) minY = b.worldPos.y;
-              if (b.worldPos.z < minZ) minZ = b.worldPos.z;
-            }
-            const spanY = Math.max(0.01, maxY - minY);
-            allBones.forEach((b, idx) => {
-              const ny = (b.worldPos.y - minY) / spanY;
-              const name = b.bone.name.toLowerCase();
-              let role: "head" | "ear" | "tail" | "limb" | "body" = "body";
-              if (name.includes("ear") || ny > 0.85) role = "ear";
-              else if (name.includes("head") || name.includes("neck") || ny > 0.68) role = "head";
-              else if (name.includes("tail") || (b.worldPos.z < minZ + 0.25 && ny > 0.25 && ny < 0.7)) role = "tail";
-              else if (name.includes("leg") || name.includes("foot") || name.includes("arm") || ny < 0.35) role = "limb";
-              riggedBones.push({ bone: b.bone, restRot: b.bone.rotation.clone(), role, idx });
-            });
-          }
+          petRig = extractPetRig(model);
         }
       },
       undefined,
@@ -268,29 +241,12 @@ export function LiveMeshPetAvatar({
 
       if (mixer) {
         mixer.update(dt);
-      } else if (!isDead && riggedBones.length > 0) {
-        const mult = isExcited ? 2.6 : 1.0;
-        const speed = isExcited ? 11.0 : 2.6;
-        for (const rb of riggedBones) {
-          const phase = rb.idx * 0.9;
-          if (rb.role === "ear") {
-            rb.bone.rotation.z = rb.restRot.z + Math.sin(t * speed * 1.4 + phase) * 0.18 * mult;
-            rb.bone.rotation.x = rb.restRot.x + Math.cos(t * speed + phase) * 0.1 * mult;
-          } else if (rb.role === "head") {
-            rb.bone.rotation.y = rb.restRot.y + Math.sin(t * (isExcited ? 9 : 1.6)) * 0.18 * (isExcited ? 1.5 : 1);
-            rb.bone.rotation.x = rb.restRot.x + Math.sin(t * speed) * 0.06 * mult;
-          } else if (rb.role === "tail") {
-            rb.bone.rotation.y = rb.restRot.y + Math.sin(t * speed * 1.8 + phase) * 0.25 * mult;
-          } else if (rb.role === "limb") {
-            rb.bone.rotation.x = rb.restRot.x + Math.sin(t * speed * 1.5 + phase) * (isExcited ? 0.32 : 0.08);
-          } else {
-            rb.bone.rotation.x = rb.restRot.x + Math.sin(t * 2.4) * 0.03;
-          }
-        }
+      } else if (!isDead && petRig?.hasBones) {
+        animatePetRigIdle(petRig, t, isExcited);
       }
 
       if (accHandleRef.current && !isDead) {
-        accHandleRef.current.update(t, isExcited);
+        accHandleRef.current.update(t, isExcited, petRig);
       }
 
       if (!dragging && !isDead) rootGroup.rotation.y += dt * 0.42;

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { PetSpecies } from "@/lib/xindepet";
+import { getBoneDeltaRot, type PetRig } from "@/components/arcade/petSkeletonAnimator";
 
 export type Pet3DAnchorProfile = {
   /** Normalized Y (0..1 of model height) for head crown base */
@@ -35,7 +36,7 @@ const SPECIES_3D_ANCHORS: Record<PetSpecies, Pet3DAnchorProfile> = {
 
 export type PetAccessories3DHandle = {
   group: THREE.Group;
-  update: (t: number, isExcited: boolean) => void;
+  update: (t: number, isExcited: boolean, rig?: PetRig | null) => void;
   dispose: () => void;
 };
 
@@ -68,6 +69,17 @@ export function buildPetAccessories3D({
   const backZ = Math.min(-0.26, bounds.min.z);
   const hs = anchor.headScale;
   const headZ = center.z + bd * anchor.headZShift;
+  const headPivotPos = new THREE.Vector3(center.x, minY + bh * 0.76, headZ);
+  const chestPivotPos = new THREE.Vector3(center.x, minY + bh * 0.56, center.z);
+
+  // Dedicated skeletal-synced pivots so head accessories turn with head bone & back accessories move with chest bone!
+  const headPivot = new THREE.Group();
+  headPivot.position.copy(headPivotPos);
+  root.add(headPivot);
+
+  const chestPivot = new THREE.Group();
+  chestPivot.position.copy(chestPivotPos);
+  root.add(chestPivot);
 
   const hasCrown = equippedIds.includes("neon_crown");
   const hasVisor = equippedIds.includes("cyber_visor");
@@ -146,10 +158,10 @@ export function buildPetAccessories3D({
     gem.position.set(0, 0.01, r * 1.06);
     crownGroup.add(gem);
 
-    const baseCrownY = Math.min(maxY + 0.12, minY + bh * anchor.crownY + 0.07);
-    crownGroup.position.set(center.x, baseCrownY, headZ);
+    const baseCrownY = Math.min(maxY + 0.12, minY + bh * anchor.crownY + 0.07) - headPivotPos.y;
+    crownGroup.position.set(0, baseCrownY, 0);
     crownGroup.rotation.z = -0.06;
-    root.add(crownGroup);
+    headPivot.add(crownGroup);
 
     updaters.push((t, isExcited) => {
       crownGroup.position.y = baseCrownY + Math.sin(t * (isExcited ? 10 : 3.2)) * 0.028;
@@ -216,10 +228,10 @@ export function buildPetAccessories3D({
       visorGroup.add(led);
     }
 
-    const visorY = minY + bh * anchor.eyeY;
-    const visorZ = frontZ - vr * 0.72 + 0.06;
-    visorGroup.position.set(center.x, visorY, visorZ);
-    root.add(visorGroup);
+    const visorY = minY + bh * anchor.eyeY - headPivotPos.y;
+    const visorZ = frontZ - vr * 0.72 + 0.06 - headPivotPos.z;
+    visorGroup.position.set(0, visorY, visorZ);
+    headPivot.add(visorGroup);
 
     updaters.push((t, isExcited) => {
       scanBar.position.y = Math.sin(t * (isExcited ? 11 : 4.2)) * 0.055;
@@ -288,9 +300,9 @@ export function buildPetAccessories3D({
     micTip.position.set(-spanR + 0.15, -0.2, 0.28);
     hpGroup.add(micTip);
 
-    const earY = minY + bh * anchor.earY;
-    hpGroup.position.set(center.x, earY, headZ);
-    root.add(hpGroup);
+    const earY = minY + bh * anchor.earY - headPivotPos.y;
+    hpGroup.position.set(0, earY, 0);
+    headPivot.add(hpGroup);
 
     updaters.push((t, isExcited) => {
       const beat = 1 + Math.sin(t * (isExcited ? 16 : 6.2)) * (isExcited ? 0.14 : 0.06);
@@ -371,9 +383,9 @@ export function buildPetAccessories3D({
     hemTrim.position.set(0, -capeH * 0.94, -collarR * 0.78 - 0.34);
     hoodieGroup.add(hemTrim);
 
-    const neckY = minY + bh * anchor.neckY;
-    hoodieGroup.position.set(center.x, neckY, center.z);
-    root.add(hoodieGroup);
+    const neckY = minY + bh * anchor.neckY - chestPivotPos.y;
+    hoodieGroup.position.set(0, neckY, 0);
+    chestPivot.add(hoodieGroup);
 
     updaters.push((t, isExcited) => {
       const waveSpeed = isExcited ? 12 : 4.2;
@@ -460,11 +472,11 @@ export function buildPetAccessories3D({
       innerFlames.push(innerFlame);
     }
 
-    const backY = minY + bh * anchor.backY;
-    const mountZ = backZ - 0.1;
-    jpGroup.position.set(center.x, backY, mountZ);
+    const backY = minY + bh * anchor.backY - chestPivotPos.y;
+    const mountZ = backZ - 0.1 - chestPivotPos.z;
+    jpGroup.position.set(0, backY, mountZ);
     jpGroup.rotation.x = 0.14;
-    root.add(jpGroup);
+    chestPivot.add(jpGroup);
 
     updaters.push((t, isExcited) => {
       const thrust = isExcited ? 1.85 : 1.0;
@@ -539,7 +551,14 @@ export function buildPetAccessories3D({
 
   return {
     group: root,
-    update(t: number, isExcited: boolean) {
+    update(t: number, isExcited: boolean, rig?: PetRig | null) {
+      if (rig && rig.hasBones) {
+        const sp = getBoneDeltaRot(rig, "spine");
+        const ch = getBoneDeltaRot(rig, "chest");
+        const hd = getBoneDeltaRot(rig, "head");
+        chestPivot.rotation.set(sp.x + ch.x, sp.y + ch.y, sp.z + ch.z);
+        headPivot.rotation.set(sp.x + ch.x + hd.x, sp.y + ch.y + hd.y, sp.z + ch.z + hd.z);
+      }
       for (const fn of updaters) fn(t, isExcited);
     },
     dispose() {

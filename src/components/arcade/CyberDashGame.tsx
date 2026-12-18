@@ -6,6 +6,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { petSpriteUrl, type PetSpecies } from "@/lib/xindepet";
 import { playGameSound } from "@/components/CelebrationOverlay";
 import { buildPetAccessories3D, type PetAccessories3DHandle } from "@/components/arcade/petAccessories3D";
+import { animatePetRigRun, extractPetRig, type PetRig } from "@/components/arcade/petSkeletonAnimator";
 
 type EntityKind = "coin" | "shield" | "low_barrier" | "laser_gate" | "cyber_train";
 
@@ -189,6 +190,7 @@ export function CyberDashGame({
     };
 
     let accHandle: PetAccessories3DHandle | null = null;
+    let petRig: PetRig | null = null;
     const glbPath = `/pets/${species}-s${safeStg}.glb`;
     new GLTFLoader().load(
       glbPath,
@@ -201,8 +203,10 @@ export function CyberDashGame({
         const center = box.getCenter(new THREE.Vector3());
         m.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
 
-        // Inject lightweight GPU vertex-shader procedural running stride onto every mesh material!
-        m.traverse((obj) => {
+        // Prefer real embedded 3D Skeleton Rig (THREE.SkinnedMesh + Bones); fallback to GPU vertex shader only if unrigged
+        petRig = extractPetRig(m);
+        if (!petRig.hasBones) {
+          m.traverse((obj) => {
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh || !mesh.geometry) return;
           mesh.geometry.computeBoundingBox();
@@ -273,7 +277,8 @@ export function CyberDashGame({
           } else if (mesh.material) {
             mesh.material = patchMat(mesh.material);
           }
-        });
+          });
+        }
 
         glbHolder.add(m);
         petSprite.visible = false;
@@ -576,11 +581,16 @@ export function CyberDashGame({
       const isSliding = slideTimer > 0;
       if (isSliding) slideTimer = Math.max(0, slideTimer - dt);
 
-      // Update GPU Vertex-Shader Running Stride Uniforms
-      runUniforms.uRunPhase.value = runPhase;
-      runUniforms.uRunAmp.value = isJumping || isSliding ? 0.0 : 1.0;
-      runUniforms.uJumpAmt.value = isJumping ? Math.min(1, playerY / 1.5) : 0.0;
-      runUniforms.uSlideAmt.value = isSliding ? 1.0 : 0.0;
+      // Drive real 3D Skeleton Bones (biped sprint / quadruped gallop / serpent slither / wing flap!)
+      if (petRig?.hasBones) {
+        animatePetRigRun(petRig, runPhase, elapsed, { isJumping, isSliding });
+      } else {
+        // Fallback GPU Vertex-Shader Running Stride Uniforms for unrigged meshes
+        runUniforms.uRunPhase.value = runPhase;
+        runUniforms.uRunAmp.value = isJumping || isSliding ? 0.0 : 1.0;
+        runUniforms.uJumpAmt.value = isJumping ? Math.min(1, playerY / 1.5) : 0.0;
+        runUniforms.uSlideAmt.value = isSliding ? 1.0 : 0.0;
+      }
 
       // Full-Body 3D Runner Kinetics (gallop bounce, stride roll, lane whip turn, 360° front-flip, slide crouch!)
       const turnYaw = THREE.MathUtils.clamp(-dx * 0.24, -0.48, 0.48);
@@ -639,7 +649,7 @@ export function CyberDashGame({
       }
 
       if (accHandle) {
-        accHandle.update(elapsed, isJumping || isSliding || speedMult > 1.35);
+        accHandle.update(elapsed, isJumping || isSliding || speedMult > 1.35, petRig);
       }
 
       shieldSphere.visible = shield;
