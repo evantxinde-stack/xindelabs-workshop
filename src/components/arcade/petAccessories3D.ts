@@ -23,7 +23,7 @@ const SPECIES_3D_ANCHORS: Record<PetSpecies, Pet3DAnchorProfile> = {
   tikus: { crownY: 0.96, eyeY: 0.72, earY: 0.74, neckY: 0.48, backY: 0.44, headScale: 0.95, headZShift: 0.04 },
   kerbau: { crownY: 0.94, eyeY: 0.7, earY: 0.73, neckY: 0.54, backY: 0.52, headScale: 1.0, headZShift: 0.1 },
   macan: { crownY: 0.95, eyeY: 0.72, earY: 0.75, neckY: 0.54, backY: 0.52, headScale: 0.95, headZShift: 0.08 },
-  kelinci: { crownY: 0.98, eyeY: 0.64, earY: 0.66, neckY: 0.44, backY: 0.42, headScale: 0.92, headZShift: 0.04 },
+  kelinci: { crownY: 0.96, eyeY: 0.61, earY: 0.63, neckY: 0.43, backY: 0.41, headScale: 0.88, headZShift: 0.02 },
   naga: { crownY: 0.95, eyeY: 0.76, earY: 0.78, neckY: 0.56, backY: 0.52, headScale: 0.92, headZShift: 0.06 },
   ular: { crownY: 0.96, eyeY: 0.8, earY: 0.8, neckY: 0.58, backY: 0.5, headScale: 0.92, headZShift: 0.06 },
   kuda: { crownY: 0.96, eyeY: 0.76, earY: 0.78, neckY: 0.56, backY: 0.52, headScale: 0.92, headZShift: 0.1 },
@@ -171,70 +171,71 @@ export function buildPetAccessories3D({
     });
   }
 
-  // 2. CYBER VISOR 3D — Curved holographic neon lens + titanium rim + side arms
+  // 2. CYBER VISOR 3D — Sleek snug holographic neon shades + slim titanium frame
   if (hasVisor) {
     const visorGroup = new THREE.Group();
-    const vr = Math.min(0.44, Math.max(0.28, bw * 0.3)) * hs;
+    const vr = Math.min(0.32, Math.max(0.21, bw * 0.22)) * hs;
 
     const visorGlassMat = new THREE.MeshStandardMaterial({
       color: 0x00ff88,
       emissive: 0x00ff88,
       emissiveIntensity: 0.95,
-      metalness: 0.4,
-      roughness: 0.1,
+      metalness: 0.35,
+      roughness: 0.12,
       transparent: true,
       opacity: 0.78,
       side: THREE.DoubleSide,
     });
 
-    // Curved front visor shield (arc facing +Z)
-    const arcLen = Math.PI * 0.64;
+    // Curved front visor shield (snug arc facing +Z)
+    const arcLen = Math.PI * 0.58;
     const shield = new THREE.Mesh(
-      new THREE.CylinderGeometry(vr, vr, 0.18, 24, 1, true, -arcLen / 2, arcLen),
+      new THREE.CylinderGeometry(vr, vr, 0.125, 24, 1, true, -arcLen / 2, arcLen),
       visorGlassMat,
     );
     visorGroup.add(shield);
 
-    // Top & bottom dark titanium frames
-    const topBar = new THREE.Mesh(new THREE.TorusGeometry(vr, 0.022, 8, 24, arcLen), darkMetalMat);
+    // Slim dark titanium top & bottom frames
+    const topBar = new THREE.Mesh(new THREE.TorusGeometry(vr, 0.014, 8, 24, arcLen), darkMetalMat);
     topBar.rotation.x = Math.PI / 2;
     topBar.rotation.z = Math.PI / 2 - arcLen / 2;
-    topBar.position.y = 0.095;
+    topBar.position.y = 0.066;
     visorGroup.add(topBar);
 
-    const botBar = new THREE.Mesh(new THREE.TorusGeometry(vr, 0.018, 8, 24, arcLen), darkMetalMat);
+    const botBar = new THREE.Mesh(new THREE.TorusGeometry(vr, 0.012, 8, 24, arcLen), darkMetalMat);
     botBar.rotation.x = Math.PI / 2;
     botBar.rotation.z = Math.PI / 2 - arcLen / 2;
-    botBar.position.y = -0.095;
+    botBar.position.y = -0.066;
     visorGroup.add(botBar);
 
     // Glowing holographic scanline inside visor
     const scanBar = new THREE.Mesh(
-      new THREE.CylinderGeometry(vr + 0.008, vr + 0.008, 0.026, 20, 1, true, -arcLen * 0.44, arcLen * 0.88),
+      new THREE.CylinderGeometry(vr + 0.005, vr + 0.005, 0.018, 20, 1, true, -arcLen * 0.42, arcLen * 0.84),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
     );
     visorGroup.add(scanBar);
 
-    // Side temple arms & glowing LED nodes
+    // Slim side temple arms hugging head
     for (const side of [-1, 1]) {
       const armX = side * Math.sin(arcLen / 2) * vr;
       const armZ = Math.cos(arcLen / 2) * vr;
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.055, vr * 0.9), darkMetalMat);
-      arm.position.set(armX, 0.01, armZ - vr * 0.44);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.036, vr * 0.78), darkMetalMat);
+      arm.position.set(armX, 0.005, armZ - vr * 0.38);
       visorGroup.add(arm);
 
-      const led = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), neonGreenMat);
-      led.position.set(armX + side * 0.015, 0.01, armZ - 0.06);
+      const led = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), neonGreenMat);
+      led.position.set(armX + side * 0.01, 0.005, armZ - 0.04);
       visorGroup.add(led);
     }
 
     const visorY = minY + bh * anchor.eyeY - headPivotPos.y;
-    const visorZ = frontZ - vr * 0.72 + 0.06 - headPivotPos.z;
+    // Place visor glass snugly right across eye plane (no giant forward overhang!)
+    const visorZ = frontZ * 0.62 - vr * 0.85 - headPivotPos.z;
     visorGroup.position.set(0, visorY, visorZ);
     headPivot.add(visorGroup);
 
     updaters.push((t, isExcited) => {
-      scanBar.position.y = Math.sin(t * (isExcited ? 11 : 4.2)) * 0.055;
+      scanBar.position.y = Math.sin(t * (isExcited ? 11 : 4.2)) * 0.038;
       visorGlassMat.emissiveIntensity = 0.85 + Math.sin(t * 5) * 0.25;
     });
   }
