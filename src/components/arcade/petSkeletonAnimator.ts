@@ -213,11 +213,36 @@ function blurMask(mask: Uint8Array, w: number, h: number, radius: number): Uint8
 }
 
 /**
- * Transforms messy AI-baked .glb textures into 100% SOLID, CAD-CLEAN, 3-Material Machine Parts:
- * 1) Heavy pre-blur straightens wiggly AI brush strokes into silky smooth vector curves
- * 2) Strict binary masks separate TRUE Neon LEDs & Dark Carbon Joints from Solid Armor (zero muddy gray band!)
- * 3) Morphological Opening + Closing (Min -> Max -> Max -> Min) eliminates 100% of specks, stains & jagged edges
- * 4) Outputs true separated PBR maps: Solid Albedo + Selective LED Emissive + RoughnessMap + MetalnessMap!
+ * Vector-Curve Smoothing Filter:
+ * Applies a 2-pass smooth blur (approximating Gaussian r=5) followed by a razor-crisp
+ * smoothstep(110, 146) re-threshold — turning jagged/wavy AI brush borders into silky-smooth,
+ * Adobe-Illustrator / CAD-molded solid shapes with clean 1px anti-aliased edges!
+ */
+function vectorSmoothMask(mask: Uint8Array, w: number, h: number, radius: number): Uint8Array {
+  const b1 = blurMask(mask, w, h, radius);
+  const b2 = blurMask(b1, w, h, Math.max(2, radius - 1));
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < b2.length; i++) {
+    const v = b2[i];
+    if (v <= 110) {
+      out[i] = 0;
+    } else if (v >= 146) {
+      out[i] = 255;
+    } else {
+      const u = (v - 110) / 36;
+      out[i] = Math.round(u * u * (3 - 2 * u) * 255);
+    }
+  }
+  return out;
+}
+
+/**
+ * Transforms messy AI-baked .glb textures into 100% SOLID, VECTOR-SMOOTH, CAD-grade Cyber Mecha parts:
+ * 1) Heavy pre-blur straightens wiggly AI brush strokes
+ * 2) Strict masks isolate TRUE Emerald LEDs & Dark Carbon Joints (zero blotches!)
+ * 3) Morphological Opening + Closing + Connected-Component Blob Filter deletes all stray streaks & spots
+ * 4) Vector-Curve Smoothstep turns every eye, ear, and side armor seam into silky-smooth solid curves!
+ * 5) Deep saturated Emerald (#009644 + 0.36 emissive) stays rich vivid neon green without ACES bleaching!
  */
 function buildPolishedPetMaps(
   srcMap: THREE.Texture,
@@ -253,15 +278,15 @@ function buildPolishedPetMaps(
   aCtx.drawImage(img as CanvasImageSource, 0, 0, w, h);
 
   const srcData = aCtx.getImageData(0, 0, w, h);
-  // 2-pass smooth turns noisy airbrush edges into clean CAD-like curved contours
-  const sm1 = boxBlurRGB(srcData.data, w, h, 3);
-  const sm = boxBlurRGB(sm1, w, h, 2);
+  // Heavy 2-pass pre-smooth turns jagged airbrush edges into clean curved contours
+  const sm1 = boxBlurRGB(srcData.data, w, h, 4);
+  const sm = boxBlurRGB(sm1, w, h, 3);
 
   const total = w * h;
   const neonRaw = new Uint8Array(total);
   const jointRaw = new Uint8Array(total);
 
-  // Strict thresholds: ONLY true deep visor/joints (lum < 0.25) & true saturated emerald LEDs!
+  // Strict thresholds: ONLY true deep visor/joints (lum < 0.24) & true saturated emerald LEDs!
   for (let p = 0; p < total; p++) {
     const i = p * 4;
     const r = sm[i];
@@ -273,27 +298,27 @@ function buildPolishedPetMaps(
     const sat = mx > 0 ? (mx - mn) / mx : 0;
     const gExc = g - Math.max(r, b);
 
-    if (gExc > 34 && g > 125 && sat > 0.3) {
+    if (gExc > 32 && g > 118 && sat > 0.28) {
       neonRaw[p] = 255;
-    } else if (lum < 0.25) {
+    } else if (lum < 0.24) {
       jointRaw[p] = 255;
     }
   }
 
-  // Morphological Opening + Closing + Connected-Component Blob Filter (deletes 100% of cow-spot blotches!)
-  const cleanMask = (raw: Uint8Array, minArea: number) => {
+  // Opening + Closing + Blob Delete + Vector-Curve Smoothstep -> silky-smooth CAD-molded edges!
+  const cleanMask = (raw: Uint8Array, minArea: number, curveR: number) => {
     const opened = morph1D(morph1D(raw, w, h, 2, false), w, h, 2, true);
-    const closed = morph1D(morph1D(opened, w, h, 2, true), w, h, 2, false);
+    const closed = morph1D(morph1D(opened, w, h, 3, true), w, h, 3, false);
     const denoised = removeSmallBlobs(closed, w, h, minArea);
-    return blurMask(denoised, w, h, 1); // crisp 1px vector anti-aliasing
+    return vectorSmoothMask(denoised, w, h, curveR);
   };
 
-  const neonM = cleanMask(neonRaw, 140);
-  const jointM = cleanMask(jointRaw, 260);
+  const neonM = cleanMask(neonRaw, 220, 4);
+  const jointM = cleanMask(jointRaw, 460, 5);
 
   const [ar, ag, ab] = getSolidArmorColor(species, stage);
-  const jr = 35, jg = 46, jb = 59;     // Sleek Anodized Gunmetal Frame (#232E3B — refined, not stark black!)
-  const nr = 0, ng = 200, nb = 107;    // Rich Saturated Cyber Emerald (#00C86B — won't bleach to white in ACES!)
+  const jr = 30, jg = 41, jb = 54;     // Crisp Solid Anodized Gunmetal (#1E2936)
+  const nr = 0, ng = 152, nb = 68;     // Deep Rich Cyber Emerald (#009844 — rich vivid green under ACES!)
 
   const emCanvas = makeCanvas();
   const rCanvas = makeCanvas();
@@ -315,7 +340,7 @@ function buildPolishedPetMaps(
     const nn = neonM[p] / 255;
     const i = p * 4;
 
-    // 100% Pure Solid 3-Material Machine Composite (ZERO cow-spots, ZERO smudges!)
+    // 100% Pure Solid Vector-Finished 3-Material Machine Composite
     let r = ar * (1 - jn) + jr * jn;
     let g = ag * (1 - jn) + jg * jn;
     let b = ab * (1 - jn) + jb * jn;
@@ -329,24 +354,21 @@ function buildPolishedPetMaps(
     outA[i + 2] = Math.round(b);
     outA[i + 3] = 255;
 
-    // Controlled Vivid Emerald Emissive (glows rich vibrant green without ACES white-bleaching!)
+    // Rich Saturated Emerald Glow (calibrated so ACES keeps vivid neon green, NEVER pale mint!)
     outE[i] = 0;
-    outE[i + 1] = Math.round(215 * nn);
-    outE[i + 2] = Math.round(112 * nn);
+    outE[i + 1] = Math.round(188 * nn);
+    outE[i + 2] = Math.round(82 * nn);
     outE[i + 3] = 255;
 
     // Industrial Machine PBR Separation:
-    // - Armor Plate = sleek painted ceramic-metal (roughness 0.34, metalness 0.32)
-    // - Dark Joint  = matte anodized gunmetal     (roughness 0.58, metalness 0.48)
-    // - Neon LED    = glossy emerald glass        (roughness 0.16, metalness 0.08)
     let rough = 0.34 * (1 - jn) + 0.58 * jn;
-    rough = rough * (1 - nn) + 0.16 * nn;
+    rough = rough * (1 - nn) + 0.2 * nn;
     const roughByte = Math.round(rough * 255);
     outR[i] = outR[i + 1] = outR[i + 2] = roughByte;
     outR[i + 3] = 255;
 
-    let metal = 0.32 * (1 - jn) + 0.48 * jn;
-    metal = metal * (1 - nn) + 0.08 * nn;
+    let metal = 0.3 * (1 - jn) + 0.48 * jn;
+    metal = metal * (1 - nn) + 0.06 * nn;
     const metalByte = Math.round(metal * 255);
     outM[i] = outM[i + 1] = outM[i + 2] = metalByte;
     outM[i + 3] = 255;
@@ -379,8 +401,8 @@ function buildPolishedPetMaps(
 }
 
 /**
- * Upgrades Hunyuan3D-2 models into 100% SOLID, cow-spot-free 3-material Cyber Mecha robots
- * (sleek ceramic-metal armor, anodized gunmetal joints, and rich vivid neon emerald LEDs!).
+ * Upgrades Hunyuan3D-2 models into 100% SOLID, vector-finished 3-material Cyber Mecha robots
+ * (sleek ceramic-metal armor, anodized gunmetal joints, and rich saturated neon emerald LEDs!).
  */
 export function enhancePetPBRMaterials(
   model: THREE.Object3D,
@@ -405,12 +427,12 @@ export function enhancePetPBRMaterials(
         map: polished ? polished.albedoMap : mat.map,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: polished ? polished.emissiveMap : null,
-        emissiveIntensity: polished ? 0.55 : 0,
+        emissiveIntensity: polished ? 0.36 : 0,
         roughness: polished ? 1.0 : 0.38,
         roughnessMap: polished ? polished.roughnessMap : null,
         metalness: polished ? 1.0 : 0.3,
         metalnessMap: polished ? polished.metalnessMap : null,
-        envMapIntensity: 0.82,
+        envMapIntensity: 0.78,
         side: mat.side,
       });
 
