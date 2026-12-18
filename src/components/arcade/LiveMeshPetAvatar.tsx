@@ -151,7 +151,7 @@ export function LiveMeshPetAvatar({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.94;
+    renderer.toneMappingExposure = 0.96;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
@@ -162,16 +162,16 @@ export function LiveMeshPetAvatar({
     scene.environment = envRT.texture;
     roomEnv.dispose();
 
-    // Industrial Product-Render Studio Lighting (crisp 3D contours, ZERO blown-out flat white!)
-    scene.add(new THREE.HemisphereLight(0xe2e8f0, 0x0f172a, 0.44));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.38);
-    keyLight.position.set(4.2, 5.6, 2.8);
+    // Balanced Product-Render Studio Lighting (crisp 3D mecha contours, clean neutral white balance!)
+    scene.add(new THREE.HemisphereLight(0xeef4fb, 0x0f172a, 0.56));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.52);
+    keyLight.position.set(3.8, 5.2, 3.6);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x94a3b8, 0.34);
-    fillLight.position.set(-4.5, 1.8, 2.4);
+    const fillLight = new THREE.DirectionalLight(0xbcd0e8, 0.42);
+    fillLight.position.set(-4.2, 2.0, 2.8);
     scene.add(fillLight);
-    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.88);
-    rimLight.position.set(-2.0, 3.0, -4.5);
+    const rimLight = new THREE.DirectionalLight(0xd8f8ec, 0.78);
+    rimLight.position.set(-1.8, 3.2, -4.5);
     scene.add(rimLight);
 
     const IDLE_34_YAW = 0.56; // Heroic 3/4 default pose!
