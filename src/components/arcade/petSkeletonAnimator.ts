@@ -43,25 +43,26 @@ export function extractPetRig(model: THREE.Object3D): PetRig {
 }
 
 /**
- * Generates polished hard-surface PBR maps directly from a generated .glb albedo texture:
- * 1) Solidified Albedo (removes watercolor blotches on white armor, deepens gunmetal joints,
- *    saturates cyber-emerald accents, and applies subtle unsharp-mask edge crispness)
- * 2) Selective Neon Emissive Map (ONLY glowing green eyes/cores/wings emit light; armor stays solid!)
- * 3) Luminance-derived Roughness & Panel-Seam Bump Map for crisp clearcoated ceramic-metal finish!
+ * Polishes AI-generated .glb textures into clean, SOLID, designer-toy / Bandai mecha colors:
+ * 1) Edge-preserving Bilateral Filter irons out watercolor/alien marbling while keeping crisp edges
+ * 2) Soft 3-Zone Bio-Mech Solidification (Solid Pearl-White Armor, Solid Gunmetal Joints,
+ *    Solid Vibrant Cyber-Emerald Eyes/Cores) — ZERO blotches, ZERO wet slime!
+ * 3) Selective Neon Emissive Map so ONLY emerald energy cores & eyes glow cleanly.
  */
 function buildPolishedPetMaps(srcMap: THREE.Texture, maxAnisotropy: number): {
   albedoMap: THREE.CanvasTexture;
   emissiveMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
 } | null {
   if (typeof document === "undefined") return null;
   const img = srcMap.image as HTMLImageElement | ImageBitmap | HTMLCanvasElement | undefined;
   if (!img) return null;
 
-  const w = Math.min(1024, (img as HTMLImageElement).naturalWidth || (img as HTMLCanvasElement).width || 0);
-  const h = Math.min(1024, (img as HTMLImageElement).naturalHeight || (img as HTMLCanvasElement).height || 0);
-  if (!w || !h) return null;
+  // Work at 512x512 for fast (~15ms) crisp bilateral smoothing without blocking UI
+  const srcW = (img as HTMLImageElement).naturalWidth || (img as HTMLCanvasElement).width || 0;
+  const srcH = (img as HTMLImageElement).naturalHeight || (img as HTMLCanvasElement).height || 0;
+  if (!srcW || !srcH) return null;
+  const w = Math.min(512, srcW);
+  const h = Math.min(512, srcH);
 
   const makeCanvas = () => {
     const c = document.createElement("canvas");
@@ -76,49 +77,69 @@ function buildPolishedPetMaps(srcMap: THREE.Texture, maxAnisotropy: number): {
   aCtx.drawImage(img as CanvasImageSource, 0, 0, w, h);
 
   const srcData = aCtx.getImageData(0, 0, w, h);
-  const src = srcData.data;
+  let cur = new Uint8ClampedArray(srcData.data);
+  let nxt = new Uint8ClampedArray(srcData.data.length);
 
-  // Step 1: Mild 3x3 unsharp mask to crisp up soft AI-baked panel seams & eyes
-  const sharp = new Uint8ClampedArray(src.length);
+  // Step 1: 2-pass Edge-Preserving Bilateral Filter (radius=2) -> removes blotchy AI marbling
+  // while keeping dark panel seams & eye borders razor-sharp!
+  const offsets: Array<[number, number, number]> = [
+    [-2, 0, 0.5], [2, 0, 0.5], [0, -2, 0.5], [0, 2, 0.5],
+    [-1, -1, 0.75], [1, -1, 0.75], [-1, 1, 0.75], [1, 1, 0.75],
+    [-1, 0, 1.0], [1, 0, 1.0], [0, -1, 1.0], [0, 1, 1.0],
+  ];
+  const colorSigmaSq = 42 * 42;
   const rowStride = w * 4;
-  for (let y = 0; y < h; y++) {
-    const ym = Math.max(0, y - 1) * rowStride;
-    const y0 = y * rowStride;
-    const yp = Math.min(h - 1, y + 1) * rowStride;
-    for (let x = 0; x < w; x++) {
-      const xm = Math.max(0, x - 1) * 4;
-      const x0 = x * 4;
-      const xp = Math.min(w - 1, x + 1) * 4;
-      const i = y0 + x0;
-      for (let c = 0; c < 3; c++) {
-        const center = src[i + c];
-        const avg =
-          (src[ym + x0 + c] + src[yp + x0 + c] + src[y0 + xm + c] + src[y0 + xp + c]) * 0.25;
-        sharp[i + c] = Math.max(0, Math.min(255, Math.round(center + (center - avg) * 0.55)));
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * rowStride + x * 4;
+        const cr = cur[i];
+        const cg = cur[i + 1];
+        const cb = cur[i + 2];
+        let sr = cr * 1.4;
+        let sg = cg * 1.4;
+        let sb = cb * 1.4;
+        let sw = 1.4;
+
+        for (let k = 0; k < offsets.length; k++) {
+          const nx = x + offsets[k][0];
+          const ny = y + offsets[k][1];
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          const j = ny * rowStride + nx * 4;
+          const dr = cur[j] - cr;
+          const dg = cur[j + 1] - cg;
+          const db = cur[j + 2] - cb;
+          const distSq = dr * dr + dg * dg + db * db;
+          if (distSq > colorSigmaSq * 3.5) continue;
+          const weight = offsets[k][2] * Math.exp(-distSq / (2 * colorSigmaSq));
+          sr += cur[j] * weight;
+          sg += cur[j + 1] * weight;
+          sb += cur[j + 2] * weight;
+          sw += weight;
+        }
+        nxt[i] = Math.round(sr / sw);
+        nxt[i + 1] = Math.round(sg / sw);
+        nxt[i + 2] = Math.round(sb / sw);
+        nxt[i + 3] = cur[i + 3];
       }
-      sharp[i + 3] = src[i + 3];
     }
+    const tmp = cur;
+    cur = nxt;
+    nxt = tmp;
   }
 
-  // Step 2: Color Solidification + Selective Emissive / Roughness / Bump extraction
+  // Step 2: Solid Designer-Toy 3-Zone Color Cleanup + Selective Neon Emissive
   const emCanvas = makeCanvas();
-  const rCanvas = makeCanvas();
-  const bCanvas = makeCanvas();
   const emCtx = emCanvas.getContext("2d")!;
-  const rCtx = rCanvas.getContext("2d")!;
-  const bCtx = bCanvas.getContext("2d")!;
   const emImg = emCtx.createImageData(w, h);
-  const rImg = rCtx.createImageData(w, h);
-  const bImg = bCtx.createImageData(w, h);
   const outA = srcData.data;
   const outE = emImg.data;
-  const outR = rImg.data;
-  const outB = bImg.data;
 
-  for (let i = 0; i < sharp.length; i += 4) {
-    let r = sharp[i];
-    let g = sharp[i + 1];
-    let b = sharp[i + 2];
+  for (let i = 0; i < cur.length; i += 4) {
+    let r = cur[i];
+    let g = cur[i + 1];
+    let b = cur[i + 2];
 
     const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     const maxC = Math.max(r, g, b);
@@ -126,102 +147,85 @@ function buildPolishedPetMaps(srcMap: THREE.Texture, maxAnisotropy: number): {
     const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
     const greenExcess = g - Math.max(r, b);
 
-    // Detect glowing cyber-emerald / neon-cyan energy accents (eyes, inner ears, cores, wings)
-    const isNeonGreen = greenExcess > 16 && g > 78 && sat > 0.2;
+    // Pure vibrant emerald/neon parts (eyes, inner ears, glowing cores, wings)
+    const isNeonGreen = greenExcess > 15 && g > 76 && sat > 0.19;
 
     if (isNeonGreen) {
-      // Rich vibrant cyber emerald — NO pale washed-out mint!
-      const boost = Math.min(1, (greenExcess - 12) / 55);
-      r = Math.round(r * (1 - boost * 0.58));
-      g = Math.min(255, Math.round(g * (1.06 + boost * 0.18)));
-      b = Math.min(255, Math.round(b * (0.82 + boost * 0.08) + boost * 22));
+      // Pull into crisp, solid cyber emerald (#00F080 .. #10B981)
+      const t = Math.min(1, (greenExcess - 12) / 48);
+      const targetR = 16;
+      const targetG = Math.min(255, Math.max(175, Math.round(g * 1.15)));
+      const targetB = Math.min(180, Math.max(105, Math.round(b * 0.95 + 32)));
+      r = Math.round(r * (1 - t * 0.8) + targetR * (t * 0.8));
+      g = Math.round(g * (1 - t * 0.8) + targetG * (t * 0.8));
+      b = Math.round(b * (1 - t * 0.8) + targetB * (t * 0.8));
 
-      // Selective emissive: ONLY neon energy glows!
-      outE[i] = Math.round(r * 0.35);
-      outE[i + 1] = Math.min(255, Math.round(g * (0.45 + boost * 0.55)));
-      outE[i + 2] = Math.min(255, Math.round(b * (0.4 + boost * 0.45)));
+      outE[i] = Math.round(r * 0.25);
+      outE[i + 1] = Math.min(255, Math.round(g * (0.45 + t * 0.5)));
+      outE[i + 2] = Math.min(200, Math.round(b * (0.4 + t * 0.45)));
       outE[i + 3] = 255;
-
-      // Glossy glass/LED finish on neon lenses & cores
-      const roughByte = 52;
-      outR[i] = outR[i + 1] = outR[i + 2] = roughByte;
-      outR[i + 3] = 255;
-    } else {
-      // Non-neon surfaces: solidify S-curve contrast & remove muddy green tint from white/silver armor!
-      // Gentle S-curve contrast around mid-point (deepens dark joints, makes white armor crisp & clean)
-      const sc = lum < 0.5 ? 0.5 * Math.pow(lum * 2, 1.24) : 1 - 0.5 * Math.pow((1 - lum) * 2, 1.18);
-      const gain = lum > 0.01 ? sc / lum : 1;
-
-      r = Math.max(0, Math.min(255, Math.round(r * gain)));
-      g = Math.max(0, Math.min(255, Math.round(g * gain)));
-      b = Math.max(0, Math.min(255, Math.round(b * gain)));
-
-      if (lum > 0.56) {
-        // Clean pearl-white / cool-titanium armor: neutralize stray greenish smudge bleeding!
-        const avg = (r + g + b) / 3;
-        const cleanBlend = Math.min(0.72, (lum - 0.54) * 1.65);
-        r = Math.round(r * (1 - cleanBlend) + Math.min(242, avg * 1.01) * cleanBlend);
-        g = Math.round(g * (1 - cleanBlend) + Math.min(246, avg * 1.02) * cleanBlend);
-        b = Math.round(b * (1 - cleanBlend) + Math.min(250, avg * 1.04) * cleanBlend);
-      } else if (lum < 0.36) {
-        // Deep solid gunmetal mechanical joints & dark eye mask!
-        const deepen = 0.82;
-        r = Math.round(r * deepen);
-        g = Math.round(g * deepen * 0.98);
-        b = Math.round(b * deepen * 1.04);
-      }
-
-      // Zero emissive on solid armor & dark joints so shadows stay crisp & realistic!
+    } else if (lum >= 0.48) {
+      // SOLID CRISP WHITE / PEARL-TITANIUM ARMOR (eliminates gray/green alien marbling!)
+      const t = Math.min(1, (lum - 0.46) / 0.28);
+      // Map [0.48..1.0] cleanly onto solid light-silver..pearl-white [208..244]
+      const base = Math.round(206 + t * 38);
+      const blend = 0.65 + t * 0.25;
+      r = Math.round(r * (1 - blend) + base * blend);
+      g = Math.round(g * (1 - blend) + Math.min(246, base + 2) * blend);
+      b = Math.round(b * (1 - blend) + Math.min(250, base + 5) * blend);
       outE[i] = outE[i + 1] = outE[i + 2] = 0;
       outE[i + 3] = 255;
-
-      // Armor plates = sleek glossy ceramic-metal (~0.28), dark joints = satin matte (~0.58)
-      const roughByte = lum > 0.48 ? 72 : 148;
-      outR[i] = outR[i + 1] = outR[i + 2] = roughByte;
-      outR[i + 3] = 255;
+    } else if (lum <= 0.32) {
+      // SOLID DEEP CHARCOAL / GUNMETAL MECHANICAL JOINTS & VISOR MASK!
+      const t = Math.min(1, (0.34 - lum) / 0.22);
+      const base = Math.round(48 - t * 24); // clean solid #182028 .. #303A44
+      const blend = 0.72;
+      r = Math.round(r * (1 - blend) + base * blend);
+      g = Math.round(g * (1 - blend) + (base + 4) * blend);
+      b = Math.round(b * (1 - blend) + (base + 10) * blend);
+      outE[i] = outE[i + 1] = outE[i + 2] = 0;
+      outE[i + 3] = 255;
+    } else {
+      // Clean solid mid-tone metallic silver transition (strips muddy green cast!)
+      const avg = Math.round((r * 0.34 + g * 0.33 + b * 0.33) * 0.96);
+      r = Math.round(r * 0.25 + avg * 0.75);
+      g = Math.round(g * 0.25 + Math.min(255, avg + 3) * 0.75);
+      b = Math.round(b * 0.25 + Math.min(255, avg + 8) * 0.75);
+      outE[i] = outE[i + 1] = outE[i + 2] = 0;
+      outE[i + 3] = 255;
     }
 
     outA[i] = r;
     outA[i + 1] = g;
     outA[i + 2] = b;
     outA[i + 3] = 255;
-
-    // Panel-seam bump height from solidified luminance (dark seams recess, armor plates pop!)
-    const bumpByte = Math.max(0, Math.min(255, Math.round(lum * 255)));
-    outB[i] = outB[i + 1] = outB[i + 2] = bumpByte;
-    outB[i + 3] = 255;
   }
 
   aCtx.putImageData(srcData, 0, 0);
   emCtx.putImageData(emImg, 0, 0);
-  rCtx.putImageData(rImg, 0, 0);
-  bCtx.putImageData(bImg, 0, 0);
 
-  const setupTex = (canvas: HTMLCanvasElement, isSRGB: boolean) => {
+  const setupTex = (canvas: HTMLCanvasElement) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.flipY = srcMap.flipY;
     tex.wrapS = srcMap.wrapS;
     tex.wrapT = srcMap.wrapT;
     tex.repeat.copy(srcMap.repeat);
     tex.offset.copy(srcMap.offset);
-    tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = Math.max(1, maxAnisotropy);
     tex.needsUpdate = true;
     return tex;
   };
 
   return {
-    albedoMap: setupTex(albedoCanvas, true),
-    emissiveMap: setupTex(emCanvas, true),
-    roughnessMap: setupTex(rCanvas, false),
-    bumpMap: setupTex(bCanvas, false),
+    albedoMap: setupTex(albedoCanvas),
+    emissiveMap: setupTex(emCanvas),
   };
 }
 
 /**
- * Upgrades Hunyuan3D-2 baked textures into crisp, solid, clearcoated AAA bio-mech PBR materials
- * (MeshPhysicalMaterial with ceramic clearcoat, solid pearl armor, deep gunmetal joints,
- * panel-seam bump relief, and selective glowing emerald energy!).
+ * Upgrades Hunyuan3D-2 models into clean, SOLID matte-satin vinyl/mecha figures
+ * (NO wet clearcoat slime, NO bumpy alien specular noise — smooth solid colors + glowing emerald cores!).
  */
 export function enhancePetPBRMaterials(model: THREE.Object3D, maxAnisotropy = 4) {
   model.traverse((obj) => {
@@ -235,29 +239,22 @@ export function enhancePetPBRMaterials(model: THREE.Object3D, maxAnisotropy = 4)
       if (!mat.isMeshStandardMaterial) return rawMat;
 
       const polished = mat.map ? buildPolishedPetMaps(mat.map, maxAnisotropy) : null;
-      const phys = new THREE.MeshPhysicalMaterial({
+      const cleanMat = new THREE.MeshStandardMaterial({
         name: mat.name,
         color: new THREE.Color(0xffffff),
         map: polished ? polished.albedoMap : mat.map,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: polished ? polished.emissiveMap : null,
-        emissiveIntensity: polished ? 1.15 : 0,
-        roughness: 1.0, // modulated by roughnessMap (0.28 glossy armor / 0.58 satin joints)
-        roughnessMap: polished ? polished.roughnessMap : null,
-        metalness: 0.24,
-        clearcoat: 0.68,
-        clearcoatRoughness: 0.2,
-        bumpMap: polished ? polished.bumpMap : null,
-        bumpScale: 0.014,
-        envMapIntensity: 0.92,
+        emissiveIntensity: polished ? 0.95 : 0,
+        // Clean matte-satin vinyl/mecha finish — NO wet slimy reflections!
+        roughness: 0.74,
+        metalness: 0.06,
+        envMapIntensity: 0.32,
         side: mat.side,
       });
 
-      if (!polished) {
-        phys.roughness = 0.34;
-      }
       mat.dispose();
-      return phys;
+      return cleanMat;
     });
 
     mesh.material = isArray ? upgraded : upgraded[0];

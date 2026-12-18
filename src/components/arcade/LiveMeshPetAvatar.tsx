@@ -160,16 +160,16 @@ export function LiveMeshPetAvatar({
     scene.environment = envRT.texture;
     roomEnv.dispose();
 
-    // Sculptural High-Contrast 3-Point Studio Lighting (no blown-out front wash!)
-    scene.add(new THREE.HemisphereLight(0xf1f5f9, 0x0f172a, 0.56));
-    const keyLight = new THREE.DirectionalLight(0xfffdf8, 2.05);
-    keyLight.position.set(4.5, 6.2, 3.4);
+    // Clean Pure-White Studio 3-Point Lighting (NO alien green tint staining white legs/armor!)
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x1e293b, 0.78));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
+    keyLight.position.set(3.8, 5.8, 4.2);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.42);
-    fillLight.position.set(-4.5, 2.2, 2.8);
+    const fillLight = new THREE.DirectionalLight(0xf1f5f9, 0.58);
+    fillLight.position.set(-4.2, 2.5, 3.2);
     scene.add(fillLight);
-    const rimLight = new THREE.DirectionalLight(0x00ff88, 1.15);
-    rimLight.position.set(-2.4, 2.8, -4.8);
+    const rimLight = new THREE.DirectionalLight(0xe2e8f0, 0.62);
+    rimLight.position.set(-2.0, 2.8, -4.6);
     scene.add(rimLight);
 
     const IDLE_34_YAW = 0.56; // Heroic 3/4 default pose!
